@@ -95,7 +95,7 @@ Repo paths (`readme`, and `icon` when it isn't a URL) must be relative. They can
 
 A game label is a Thunderstore community slug, like `repo` or `lethal-company`. The list is at <https://thunderstore.io/api/experimental/community/>.
 
-For Nexus Mods games, use a label that matches `^nexus-[a-z0-9-]+$`, like `nexus-skyrim`.
+For Nexus Mods games, use a label that matches `^nexus-[a-z0-9-]+$`, like `nexus-skyrim`. For a game on neither Thunderstore nor Nexus Mods, use `steam-<appid>` (the Steam app id, like `steam-5531790`), the id HML gives a custom Steam game.
 
 HML drops labels it doesn't know and keeps the rest. If none of a mod's labels are known, the repo is rejected with `unknown-games`.
 
@@ -163,7 +163,7 @@ When a repo is rejected, `hml validate owner/repo` shows one of these reasons.
 | `invalid-manifest: <path>: <problem>` | The file isn't valid JSON, is over 64 KB, or breaks a rule in the field table. `<path>` is the field, like `mods.0.id`. `(root)` means the file as a whole. | Fix the field named in the message. Run `hml validate` locally. |
 | `no-releases` | No non-draft release matches the mod. In a monorepo, none has the mod's `tagPrefix`. | Publish a release. Check that its tag starts with the `tagPrefix`. |
 | `no-matching-asset` | The releases have no asset that fits: no `.zip`, or none that matches `assetPattern`. Asset names over 100 characters never match. It is also the reason when the repo used up its asset-matching budget of 300 units. | Attach a `.zip` to the release, or fix `assetPattern`. Keep asset names short (25 characters or fewer is cheapest), and attach fewer assets per release. |
-| `unknown-games` | None of a mod's `games` labels is a known game. Warnings name the labels that weren't known. | Use a Thunderstore community slug or a `nexus-` label. |
+| `unknown-games` | None of a mod's `games` labels is a known game. Warnings name the labels that weren't known. | Use a Thunderstore community slug, a `nexus-` label or a `steam-<appid>` label. |
 | `blocked` | HML's maintainer blocklist includes the repo. The crawl doesn't read a blocked repo's `hml.json` or releases, so its status has no warnings. | See [Blocked mods](#blocked-mods). |
 
 For a repo with several mods, a mod that fails stays out and the others are still listed. The status shows a warning like `faerie-flight: not listed (no-releases)`. The repo is rejected only when no mod can be listed. Its warnings then still give each mod's reason.

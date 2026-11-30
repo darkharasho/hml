@@ -58,6 +58,11 @@ describe('validateManifest', () => {
   it('accepts nexus labels', () => {
     expect(one({ games: ['nexus-skyrimspecialedition'] }).ok).toBe(true)
   })
+  it('accepts steam-<appid> labels (custom Steam games)', () => {
+    expect(one({ games: ['steam-5531790'] }).ok).toBe(true)
+    for (const games of [['steam-'], ['steam-0123'], ['steam-abc'], ['steam-12345678901']])
+      expect(one({ games })).toMatchObject({ ok: false, error: 'unknown-games' })
+  })
   it('icon must be https URL or repo path', () => {
     for (const icon of ['javascript:alert(1)', 'http://x/y.png']) {
       const r = one({ icon })

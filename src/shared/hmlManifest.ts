@@ -99,7 +99,9 @@ const manifestSchema = z
   })
 
 export function isKnownGameLabel(label: string, tsSlugs: ReadonlySet<string>): boolean {
-  return tsSlugs.has(label) || /^nexus-[a-z0-9-]+$/.test(label)
+  return (
+    tsSlugs.has(label) || /^nexus-[a-z0-9-]+$/.test(label) || /^steam-[1-9][0-9]{0,9}$/.test(label)
+  )
 }
 
 export function manifestJsonSchema(): object {
