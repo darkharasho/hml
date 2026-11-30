@@ -1,5 +1,10 @@
 # Release Notes
 
+Version v1.12.2 — November 29, 2026
+
+## GitHub mods for custom Steam games
+Mod authors can now list mods for games that aren't on Thunderstore or Nexus Mods. In `hml.json`, put the game as `steam-<appid>` (the Steam app id, like `steam-5531790`). That's the id HML gives a custom Steam game, and the mods show up on that game's GitHub tab. `hml validate` no longer warns about these labels.
+
 Version v1.12.1 — November 26, 2026
 
 ## BepInEx is easier to find after a GitHub install
