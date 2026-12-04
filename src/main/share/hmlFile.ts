@@ -50,7 +50,8 @@ const exportSchema = z.object({
       // A malformed value reads as off instead of refusing the file.
       prereleases: z.boolean().optional().catch(undefined),
       // An unknown mode reads as absent (auto on import) instead of refusing the file.
-      updateMode: z.enum(['auto', 'notify', 'pinned']).optional().catch(undefined)
+      updateMode: z.enum(['auto', 'notify', 'pinned']).optional().catch(undefined),
+      held: z.literal(true).optional().catch(undefined)
     })
   ),
   customGame: z
@@ -92,8 +93,8 @@ async function collectConfigs(
 
 /**
  * Gathers what a .hml holds: the export object and the profile's config files, in collection
- * order. `updateModes` records GitHub mods' update modes (shares; a sync follower ignores them,
- * so sync publishes leave them out and a mode change doesn't publish a revision).
+ * order. `updateModes` records GitHub mods' update modes and held mods (shares; a sync follower
+ * ignores them, so sync publishes leave them out and a mode change doesn't publish a revision).
  */
 export async function collectHmlParts(
   profile: ProfileManifest,
@@ -114,7 +115,8 @@ export async function collectHmlParts(
       ...(m.source.kind === 'github' && m.github?.prereleases ? { prereleases: true } : {}),
       ...(m.source.kind === 'github' && opts.updateModes
         ? { updateMode: m.github?.updateMode ?? 'auto' }
-        : {})
+        : {}),
+      ...(m.held && opts.updateModes ? { held: true } : {})
     })),
     ...(opts.customGame ? { customGame: opts.customGame } : {})
   }

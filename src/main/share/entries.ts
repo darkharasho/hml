@@ -14,7 +14,6 @@ export type ShareInstallers = Pick<
   HmlApi,
   | 'tsGetPackage'
   | 'tsRefresh'
-  | 'tsInstall'
   | 'nxInstall'
   | 'nxGetDomain'
   | 'setModEnabled'
@@ -22,6 +21,14 @@ export type ShareInstallers = Pick<
   | 'addNexusGame'
   | 'addCustomGame'
 > & {
+  /** As HmlApi.tsInstall; `held` sets whether the package is held instead of its version. */
+  tsInstall(
+    game: string,
+    profileId: string,
+    fullName: string,
+    version: string,
+    opts?: { held?: boolean }
+  ): ReturnType<HmlApi['tsInstall']>
   ghInstall(
     game: string,
     profileId: string,
@@ -84,6 +91,14 @@ export async function writeConfigFiles(
   return warnings
 }
 
+/** A share import holds a Thunderstore mod only if the sharer did; a sync apply decides by version. */
+function heldOpt(
+  entry: HmlExportMod,
+  opts: { keepUpdateMode?: boolean }
+): { held?: boolean } | undefined {
+  return opts.keepUpdateMode ? { held: entry.held === true } : undefined
+}
+
 export function createEntryInstaller(ctx: { deps: ServiceDeps; installers: ShareInstallers }): {
   installEntry(
     game: string,
@@ -98,7 +113,8 @@ export function createEntryInstaller(ctx: { deps: ServiceDeps; installers: Share
     game: string,
     profileId: string,
     entries: HmlExportMod[],
-    installedIds: (string | null)[]
+    installedIds: (string | null)[],
+    opts?: { keepUpdateMode?: boolean }
   ): Promise<string[]>
 } {
   const { deps, installers: api } = ctx
@@ -123,8 +139,10 @@ export function createEntryInstaller(ctx: { deps: ServiceDeps; installers: Share
 
   /**
    * Installs one exported mod. Never throws: a failure comes back as an unresolved entry. A
-   * GitHub mod installs pinned to the shared tag unless `keepUpdateMode` (a share import, not a
-   * sync apply) gives it the sharer's update mode, auto for codes that don't say.
+   * GitHub mod installs pinned to the shared tag, and a Thunderstore mod older than the newest
+   * held, unless `keepUpdateMode` (a share import, not a sync apply) keeps the sharer's settings:
+   * the GitHub mod's update mode (auto for codes that don't say), and a hold only where the
+   * sharer had one, so the rest update as usual.
    */
   async function installEntry(
     game: string,
@@ -160,7 +178,13 @@ export function createEntryInstaller(ctx: { deps: ServiceDeps; installers: Share
           if (await tsModAt(game, profileId, s.fullName, entry.version)) {
             return { modId: s.fullName, warnings: [] }
           }
-          const r = await api.tsInstall(game, profileId, s.fullName, entry.version)
+          const r = await api.tsInstall(
+            game,
+            profileId,
+            s.fullName,
+            entry.version,
+            heldOpt(entry, opts)
+          )
           return { modId: s.fullName, warnings: missingWarning(s.fullName, r.missing) }
         }
         case 'github': {
@@ -260,7 +284,8 @@ export function createEntryInstaller(ctx: { deps: ServiceDeps; installers: Share
     game: string,
     profileId: string,
     entries: HmlExportMod[],
-    installedIds: (string | null)[]
+    installedIds: (string | null)[],
+    opts: { keepUpdateMode?: boolean } = {}
   ): Promise<string[]> {
     const warnings: string[] = []
     for (const [i, entry] of entries.entries()) {
@@ -268,7 +293,13 @@ export function createEntryInstaller(ctx: { deps: ServiceDeps; installers: Share
       if (s.kind !== 'thunderstore' || installedIds[i] === null) continue
       try {
         if (!(await tsModAt(game, profileId, s.fullName, entry.version))) {
-          const r = await api.tsInstall(game, profileId, s.fullName, entry.version)
+          const r = await api.tsInstall(
+            game,
+            profileId,
+            s.fullName,
+            entry.version,
+            heldOpt(entry, opts)
+          )
           warnings.push(...missingWarning(s.fullName, r.missing))
         }
       } catch (e) {

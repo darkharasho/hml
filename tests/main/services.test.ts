@@ -5137,6 +5137,18 @@ describe('share import', () => {
     expect(off.profile.mods[0].github?.prereleases).toBe(false)
   })
 
+  test('an imported Thunderstore mod at an older version is free to update unless the sharer held it', async () => {
+    const free = await importCode([ts('Own-Mod', '1.0.0')])
+    expect(free.unresolved).toEqual([])
+    const mod = free.profile.mods.find((m) => m.id === 'Own-Mod')!
+    expect([mod.version, mod.held]).toEqual(['1.0.0', undefined])
+    expect((await api.tsCheckUpdates('repo', free.profile.id)).map((u) => u.modId)).toContain(
+      'Own-Mod'
+    )
+    const kept = await importCode([{ ...ts('Own-Mod', '1.0.0'), held: true }])
+    expect(kept.profile.mods.find((m) => m.id === 'Own-Mod')?.held).toBe(true)
+  })
+
   test('an explicit Thunderstore version wins over one a dependency pulled in', async () => {
     const r = await importCode([ts('Own-Mod', '1.0.0'), ts('Dep-Lib', '1.5.0')])
     expect(r.installed).toBe(2)

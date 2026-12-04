@@ -877,13 +877,15 @@ export function createServices(deps: ServiceDeps): Services {
   /**
    * Installs a Thunderstore package with its dependencies. With `guard`, replacing installed files
    * under a running game is refused; a share import installs into its new profile without it.
+   * `held` sets whether the package is held; without it, an older version than the newest is.
    */
   async function tsInstallChecked(
     game: string,
     profileId: string,
     fullName: string,
     version: string | undefined,
-    guard: boolean
+    guard: boolean,
+    heldOverride?: boolean
   ): ReturnType<HmlApi['tsInstall']> {
     const def = await requireGame(game)
     requireInstallable(def)
@@ -927,7 +929,8 @@ export function createServices(deps: ServiceDeps): Services {
       // picking the newest frees it.
       const held = new Map<string, boolean>()
       const versions = idx.byName.get(fullName)?.versions ?? []
-      if (version !== undefined && versions.length > 0)
+      if (heldOverride !== undefined) held.set(fullName, heldOverride)
+      else if (version !== undefined && versions.length > 0)
         held.set(
           fullName,
           versions.some((v) => compareVersions(v.version, version) > 0)
@@ -1375,8 +1378,8 @@ export function createServices(deps: ServiceDeps): Services {
     tsRefresh: tsServices.tsRefresh,
     // An import's profile is new, and a sync apply runs only while the game is closed, so
     // nothing in the profile can be locked by the running game.
-    tsInstall: (game, profileId, fullName, version) =>
-      tsInstallChecked(game, profileId, fullName, version, false),
+    tsInstall: (game, profileId, fullName, version, opts) =>
+      tsInstallChecked(game, profileId, fullName, version, false, opts?.held),
     ghInstall: (game, profileId, url, opts) => ghInstallWith(game, profileId, url, undefined, opts),
     nxInstall: nexusApi.nxInstall,
     nxGetDomain,

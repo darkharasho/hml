@@ -290,6 +290,8 @@ export interface HmlExportMod {
   prereleases?: boolean
   /** A GitHub mod's update mode; absent on older codes, which share imports read as auto. */
   updateMode?: GhUpdateMode
+  /** The sharer held this mod at its version (shares only; written only when true). */
+  held?: boolean
 }
 
 /** The export.json inside a .hml profile file. */

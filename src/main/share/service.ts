@@ -364,7 +364,11 @@ export function createShareServices(ctx: ShareContext): ShareApi {
 
       // A later install can move a listed Thunderstore mod to another version through its
       // dependencies; the version the export records wins.
-      warnings.push(...(await entries.repinThunderstore(game, profileId, exp.mods, installedIds)))
+      warnings.push(
+        ...(await entries.repinThunderstore(game, profileId, exp.mods, installedIds, {
+          keepUpdateMode: !held.sync
+        }))
+      )
 
       for (const [i, entry] of exp.mods.entries()) {
         const modId = installedIds[i]

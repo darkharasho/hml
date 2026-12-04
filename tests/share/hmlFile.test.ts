@@ -297,6 +297,29 @@ describe('hml files', () => {
     expect(read.export.mods[0].updateMode).toBeUndefined()
   })
 
+  it('records held mods in shares only; odd values read as absent', async () => {
+    const ts = profile.mods[0]
+    const holds: ProfileManifest = {
+      ...profile,
+      mods: [
+        { ...ts, held: true },
+        { ...ts, id: 'A2' }
+      ]
+    }
+    const out = await readHmlFile(await buildHmlFile(holds, dir))
+    expect(out.export.mods.map((m) => m.held)).toEqual([true, undefined])
+    const synced = await collectHmlParts(holds, dir)
+    expect(synced.export.mods.some((m) => 'held' in m)).toBe(false)
+    const odd = JSON.stringify({
+      formatVersion: 1,
+      game: 'g',
+      profileName: 'p',
+      mods: [{ source: ts.source, version: '1', enabled: true, held: 'yes' }]
+    })
+    const read = await readHmlFile(zipOf({ 'export.json': odd }))
+    expect(read.export.mods[0].held).toBeUndefined()
+  })
+
   it('rejects a missing export.json, a newer format and bad export.json', async () => {
     await expect(readHmlFile(zipOf({ 'a.txt': 'x' }))).rejects.toThrow(DAMAGED)
     await expect(

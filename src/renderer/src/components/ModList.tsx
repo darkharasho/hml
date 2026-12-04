@@ -897,6 +897,15 @@ function ModRow({
       ) : (
         <div className="flex min-w-0 flex-1 items-center gap-4">{summary}</div>
       )}
+      {mod.held && !locked && (
+        <Button
+          className="h-7 px-2.5 text-xs"
+          title="Held at this version: HML doesn't offer updates for it"
+          onClick={() => void setModHeld(mod.id, false)}
+        >
+          Release hold
+        </Button>
+      )}
       {latest && (
         <Button
           className="h-7 px-2.5 text-xs"
