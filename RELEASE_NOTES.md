@@ -1,5 +1,15 @@
 # Release Notes
 
+Version v1.12.3 — December 3, 2026
+
+## Shared Thunderstore mods update again
+Importing a share code used to hold most Thunderstore mods at the version in the code, so they never offered updates. Now you get the shared versions and then they update like any other mod. Mods the sharer held at a version stay held for you too.
+
+## Release a hold in one click
+Held mods now have a Release hold button next to the Update button, so you don't have to dig into the ⋯ menu.
+
+NOTE: Codes made with older HML versions import with nothing held. Mods already held from earlier imports stay held until you release them. Synced profiles still stay on the leader's versions.
+
 Version v1.12.2 — November 29, 2026
 
 ## GitHub mods for custom Steam games
