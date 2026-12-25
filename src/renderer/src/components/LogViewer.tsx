@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { InstalledMod } from '../../../shared/types'
 import { isProblem, modForEntry, parseLog, type LogEntry } from '../../../shared/modLog'
 import { api, errorMessage } from '../api'
+import { searchBoxRef } from '../searchBoxes'
 import { useStore } from '../store'
 import { displayName } from '../tsView'
 import { Button, Icon } from './ui'
@@ -181,7 +182,7 @@ export function LogViewer({
           />
           <input
             type="search"
-            data-find
+            ref={searchBoxRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search the log"

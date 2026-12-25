@@ -9,6 +9,8 @@ import { SettingsDialog } from './components/SettingsDialog'
 import { TitleBar } from './components/TitleBar'
 import { Toasts } from './components/Toast'
 import { useGameAccent } from './gameTheme'
+import { modalLayers, useInertUnderModal } from './modalLayers'
+import { searchBoxes } from './searchBoxes'
 import { useStore } from './store'
 
 /** Ctrl+F (Cmd+F on macOS) or / focuses the search box on screen, outside dialogs. */
@@ -21,15 +23,8 @@ function focusSearch(e: KeyboardEvent): void {
     target instanceof HTMLSelectElement ||
     target?.isContentEditable
   const slash = e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !typing
-  if ((!find && !slash) || e.defaultPrevented || document.querySelector('dialog[open]')) return
-  // Hidden tabs stay mounted, so pick the search box that is actually showing.
-  const box = [...document.querySelectorAll<HTMLInputElement>('input[data-find]')].find(
-    (el) => el.offsetParent !== null
-  )
-  if (!box) return
-  e.preventDefault()
-  box.focus()
-  box.select()
+  if ((!find && !slash) || e.defaultPrevented || modalLayers.anyOpen()) return
+  if (searchBoxes.focusActive()) e.preventDefault()
 }
 
 function App(): React.JSX.Element {
@@ -37,6 +32,7 @@ function App(): React.JSX.Element {
   const game = useStore((s) => s.currentGame)
   const gameColors = useStore((s) => s.settings?.gameColors ?? true)
   useGameAccent(game?.label ?? null, gameColors)
+  const inertUnderModal = useInertUnderModal()
 
   useEffect(() => {
     void useStore.getState().init()
@@ -58,7 +54,7 @@ function App(): React.JSX.Element {
     <>
       <div className="flex h-full flex-col">
         <TitleBar />
-        <div className="min-h-0 flex-1" data-inert-under-modal>
+        <div className="min-h-0 flex-1" ref={inertUnderModal}>
           {!ready ? (
             <div className="grid h-full place-items-center text-sm text-muted">Loading…</div>
           ) : game ? (

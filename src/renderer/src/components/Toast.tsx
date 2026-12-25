@@ -1,3 +1,4 @@
+import { useInertUnderModal } from '../modalLayers'
 import { useStore, type ToastKind } from '../store'
 import { Icon } from './ui'
 
@@ -10,10 +11,11 @@ const ACCENT: Record<ToastKind, string> = {
 export function Toasts(): React.JSX.Element {
   const toasts = useStore((s) => s.toasts)
   const dismiss = useStore((s) => s.dismissToast)
+  const inertUnderModal = useInertUnderModal()
   return (
     <div
       aria-live="polite"
-      data-inert-under-modal
+      ref={inertUnderModal}
       className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-[360px] max-w-[calc(100vw-2rem)] flex-col gap-2"
     >
       {toasts.map((t) => (

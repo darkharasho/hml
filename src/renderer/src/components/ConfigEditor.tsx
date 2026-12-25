@@ -3,6 +3,8 @@ import type { ConfigFile } from '../../../shared/types'
 import { hasCfgSettings, parseCfg, setCfgValues, type CfgEntry } from '../../../shared/bepinexCfg'
 import { api, errorMessage } from '../api'
 import { controlFor, splitConfigPath, splitFlags } from '../configView'
+import { modalLayers } from '../modalLayers'
+import { searchBoxRef } from '../searchBoxes'
 import { useStore } from '../store'
 import { Button, ConfirmDialog, Icon, Spinner, Toggle } from './ui'
 
@@ -84,7 +86,7 @@ export function ConfigEditor({
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const save_ = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's'
-      if (save_ && active && dirty && !saving && !document.querySelector('dialog[open]')) {
+      if (save_ && active && dirty && !saving && !modalLayers.anyOpen()) {
         e.preventDefault()
         void save()
       }
@@ -113,7 +115,7 @@ export function ConfigEditor({
             />
             <input
               type="search"
-              data-find
+              ref={searchBoxRef}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Filter files"

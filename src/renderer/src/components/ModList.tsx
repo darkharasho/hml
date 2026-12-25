@@ -22,6 +22,7 @@ import {
   updateModeLabel
 } from '../ghView'
 import { nexusModUrl, pendingNexusHeading, pendingNexusRows } from '../nxView'
+import { searchBoxRef } from '../searchBoxes'
 import { useCurrentProfile, useStore } from '../store'
 import {
   LOCAL_WONT_SYNC,
@@ -410,7 +411,7 @@ export function ModList(): React.JSX.Element | null {
               />
               <input
                 type="search"
-                data-find
+                ref={searchBoxRef}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Filter mods"

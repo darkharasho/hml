@@ -15,8 +15,10 @@ type ModChoice = Extract<GhInstallResult, { kind: 'choose-mod' }>
 
 const ROW =
   'flex cursor-pointer items-center gap-3 rounded-md border border-line px-3 py-2 transition-colors hover:bg-raised has-[:checked]:border-ember/60 has-[:checked]:bg-ember/[0.07] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ember'
+// The radio sits inside its ring, so the ring can follow it with has-* and the dot with peer-*.
 const RADIO =
-  'grid size-4 shrink-0 place-items-center rounded-full border border-muted peer-checked:border-ember after:size-2 after:rounded-full after:bg-ember after:opacity-0 peer-checked:after:opacity-100'
+  'grid size-4 shrink-0 place-items-center rounded-full border border-muted has-[:checked]:border-ember'
+const DOT = 'size-2 rounded-full bg-ember opacity-0 peer-checked:opacity-100'
 
 /** Paste a GitHub link and install its release; asks which file when the release has several. */
 export function GithubDialog({ onClose }: { onClose(): void }): React.JSX.Element {
@@ -45,7 +47,7 @@ export function GithubDialog({ onClose }: { onClose(): void }): React.JSX.Elemen
   // Set when the repo only publishes pre-releases and they weren't included.
   const [preOnly, setPreOnly] = useState<PreOnly | null>(null)
   const input = useRef<HTMLInputElement>(null)
-  const chooser = useRef<HTMLFieldSetElement>(null)
+  const firstRadio = useRef<HTMLInputElement>(null)
   // False once this dialog unmounts, so a late result never touches a later dialog.
   const mounted = useRef(true)
   useEffect(() => {
@@ -62,7 +64,7 @@ export function GithubDialog({ onClose }: { onClose(): void }): React.JSX.Elemen
 
   // Move focus to the first file once the release asks for one.
   useEffect(() => {
-    chooser.current?.querySelector('input')?.focus()
+    firstRadio.current?.focus()
   }, [choice, modChoice])
 
   const resetChoices = (): void => {
@@ -245,7 +247,7 @@ export function GithubDialog({ onClose }: { onClose(): void }): React.JSX.Elemen
       )}
 
       {modChoice && !choice && (
-        <fieldset ref={chooser} className="mt-5" disabled={running}>
+        <fieldset className="mt-5" disabled={running}>
           <legend className="flex w-full items-baseline gap-2">
             <Icon name="github" className="size-3.5 self-center text-fg" />
             <span className="font-medium text-fg">
@@ -257,17 +259,20 @@ export function GithubDialog({ onClose }: { onClose(): void }): React.JSX.Elemen
             from that mod&apos;s releases only.
           </p>
           <div className="mt-3 flex max-h-64 flex-col gap-1 overflow-y-auto pr-1">
-            {modChoice.mods.map((m) => (
+            {modChoice.mods.map((m, i) => (
               <label key={m.prefix} className={ROW}>
-                <input
-                  type="radio"
-                  name="gh-mod"
-                  value={m.prefix}
-                  checked={pickedMod === m.prefix}
-                  onChange={() => setPickedMod(m.prefix)}
-                  className="peer sr-only"
-                />
-                <span className={RADIO} />
+                <span className={RADIO}>
+                  <input
+                    ref={i === 0 ? firstRadio : undefined}
+                    type="radio"
+                    name="gh-mod"
+                    value={m.prefix}
+                    checked={pickedMod === m.prefix}
+                    onChange={() => setPickedMod(m.prefix)}
+                    className="peer sr-only"
+                  />
+                  <span className={DOT} />
+                </span>
                 <span className="min-w-0 flex-1 truncate text-fg" title={m.name}>
                   {m.name}
                 </span>
@@ -279,7 +284,7 @@ export function GithubDialog({ onClose }: { onClose(): void }): React.JSX.Elemen
       )}
 
       {choice && (
-        <fieldset ref={chooser} className="mt-5" disabled={running}>
+        <fieldset className="mt-5" disabled={running}>
           <legend className="flex w-full items-baseline gap-2">
             <Icon name="github" className="size-3.5 self-center text-fg" />
             <span className="font-medium text-fg">
@@ -292,17 +297,20 @@ export function GithubDialog({ onClose }: { onClose(): void }): React.JSX.Elemen
             for future updates.
           </p>
           <div className="mt-3 flex max-h-64 flex-col gap-1 overflow-y-auto pr-1">
-            {choice.assets.map((a) => (
+            {choice.assets.map((a, i) => (
               <label key={a.name} className={ROW}>
-                <input
-                  type="radio"
-                  name="gh-asset"
-                  value={a.name}
-                  checked={picked === a.name}
-                  onChange={() => setPicked(a.name)}
-                  className="peer sr-only"
-                />
-                <span className={RADIO} />
+                <span className={RADIO}>
+                  <input
+                    ref={i === 0 ? firstRadio : undefined}
+                    type="radio"
+                    name="gh-asset"
+                    value={a.name}
+                    checked={picked === a.name}
+                    onChange={() => setPicked(a.name)}
+                    className="peer sr-only"
+                  />
+                  <span className={DOT} />
+                </span>
                 <span className="min-w-0 flex-1 truncate text-fg" title={a.name}>
                   {a.name}
                 </span>

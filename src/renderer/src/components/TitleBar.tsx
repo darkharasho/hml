@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { GameSummary } from '../../../shared/ipc'
 import { api } from '../api'
+import { useInertUnderModal } from '../modalLayers'
 import { useCurrentProfile, useStore } from '../store'
 import { uniqueGames, usedGameLabels } from '../titleView'
 import { GameCover } from './GameCover'
@@ -20,6 +21,7 @@ export function TitleBar(): React.JSX.Element {
   const game = useStore((s) => s.currentGame)
   const leaveGame = useStore((s) => s.leaveGame)
   const maximized = useMaximized()
+  const inertUnderModal = useInertUnderModal()
   const brand = (
     <>
       <Logo />
@@ -43,7 +45,7 @@ export function TitleBar(): React.JSX.Element {
           title="All games"
           aria-label="HML: all games"
           onClick={leaveGame}
-          data-inert-under-modal
+          ref={inertUnderModal}
           className={`-ml-1.5 flex h-7 shrink-0 items-center gap-2 rounded-md px-1.5 hover:bg-raised ${NO_DRAG}`}
         >
           {brand}
@@ -53,7 +55,7 @@ export function TitleBar(): React.JSX.Element {
       )}
       {game && <Crumbs game={game} />}
       {/* Restarting for an update under an open dialog would drop whatever it was doing. */}
-      <div className="flex shrink-0 items-center" data-inert-under-modal>
+      <div className="flex shrink-0 items-center" ref={inertUnderModal}>
         <UpdatePill className={`ml-2 ${NO_DRAG}`} />
       </div>
       <div className="h-full min-w-4 flex-1" />
@@ -78,6 +80,7 @@ function Crumbs({ game }: { game: GameSummary }): React.JSX.Element {
   const profile = useCurrentProfile()
   const selectGame = useStore((s) => s.selectGame)
   const leaveGame = useStore((s) => s.leaveGame)
+  const inertUnderModal = useInertUnderModal()
   const selectProfile = useStore((s) => s.selectProfile)
   const setCreatingProfile = useStore((s) => s.setCreatingProfile)
   const games = useUsedGames(game)
@@ -112,7 +115,7 @@ function Crumbs({ game }: { game: GameSummary }): React.JSX.Element {
   ]
   return (
     // Switching game or profile under an open dialog could leave it acting on the old one.
-    <div className="flex min-w-0 items-center" data-inert-under-modal>
+    <div className="flex min-w-0 items-center" ref={inertUnderModal}>
       <Separator />
       <Menu
         label={`Switch game (${game.displayName})`}

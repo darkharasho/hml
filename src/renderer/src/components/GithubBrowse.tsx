@@ -13,6 +13,7 @@ import {
   listedFromPrerelease,
   type CatSort
 } from '../ghCatalogView'
+import { searchBoxRef } from '../searchBoxes'
 import { useCurrentProfile, useStore, useSyncLocked } from '../store'
 import { SYNC_LOCKED_NOTE } from '../syncView'
 import { compactCount, relativeTime, UNSUPPORTED_LOADER } from '../tsView'
@@ -122,7 +123,7 @@ export function GithubBrowse({
           />
           <input
             type="search"
-            data-find
+            ref={searchBoxRef}
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder="Search mods"

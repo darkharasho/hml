@@ -8,7 +8,7 @@ import {
   type ReactNode
 } from 'react'
 import { createPortal } from 'react-dom'
-import { createModalLayers, domModalHost } from '../modalLayers'
+import { modalLayers } from '../modalLayers'
 
 type Variant = 'primary' | 'ghost' | 'quiet' | 'danger'
 
@@ -34,8 +34,24 @@ export function Button({
   )
 }
 
-/** Open modals; see createModalLayers for why HML manages inertness itself. */
-const modalLayers = createModalLayers(domModalHost(document))
+const CONTROLS = new Set(['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'])
+
+/** The first enabled control or link under `el`, in document order (text nodes skipped). */
+function firstControl(el: Element): HTMLElement | null {
+  for (const child of Array.from(el.children) as HTMLElement[]) {
+    const tag = child.tagName?.toUpperCase()
+    if (!tag) continue
+    if (
+      CONTROLS.has(tag)
+        ? child.getAttribute('disabled') === null
+        : tag === 'A' && child.getAttribute('href') !== null
+    )
+      return child
+    const inner = firstControl(child)
+    if (inner) return inner
+  }
+  return null
+}
 
 /**
  * Centered modal dialog: the rest of the window (except the titlebar) is inert while it is open,
@@ -71,12 +87,8 @@ export function Modal({
     modalLayers.open(layer)
     dialog.show()
     // Chrome can focus the scrolling body itself; the first control inside it is more useful.
-    if (document.activeElement === bodyRef.current) {
-      const first = bodyRef.current?.querySelector<HTMLElement>(
-        'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href]'
-      )
-      first?.focus()
-    }
+    if (bodyRef.current && document.activeElement === bodyRef.current)
+      firstControl(bodyRef.current)?.focus()
     // Keep an autoFocus field's focus; otherwise focus the dialog so keys reach it.
     if (!dialog.contains(document.activeElement) || document.activeElement === bodyRef.current)
       dialog.focus()

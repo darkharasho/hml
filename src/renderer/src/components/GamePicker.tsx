@@ -5,6 +5,7 @@ import { api, errorMessage } from '../api'
 import { openContextMenu } from '../contextMenu'
 import { isNexusOnly, isSteamCandidate } from '../customView'
 import { formatCount } from '../nxView'
+import { searchBoxRef } from '../searchBoxes'
 import { useStore } from '../store'
 import { favoriteLabels, MAX_YOUR_GAMES, uniqueGames, usedGameLabels } from '../titleView'
 import { AddGameDialog } from './AddGameDialog'
@@ -183,7 +184,7 @@ export function GamePicker(): React.JSX.Element {
           <input
             autoFocus
             type="search"
-            data-find
+            ref={searchBoxRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search games"

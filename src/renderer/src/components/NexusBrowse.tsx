@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { NxMod, NxQuery, NxSort } from '../../../shared/types'
 import { api, errorMessage } from '../api'
 import { formatCount, installedNexusMod } from '../nxView'
+import { searchBoxRef } from '../searchBoxes'
 import { useCurrentProfile, useStore, useSyncLocked } from '../store'
 import { SYNC_LOCKED_NOTE } from '../syncView'
 import { initials, UNSUPPORTED_LOADER } from '../tsView'
@@ -160,7 +161,7 @@ function NexusResults({
           />
           <input
             type="search"
-            data-find
+            ref={searchBoxRef}
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder="Search mods"

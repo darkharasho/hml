@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { TsPackage, TsQuery, TsSearchResult, TsSort } from '../../../shared/types'
 import { api, errorMessage } from '../api'
 import { sourcesFor } from '../customView'
+import { searchBoxRef } from '../searchBoxes'
 import { useCurrentProfile, useStore, useSyncLocked, type OnlineSource } from '../store'
 import { SYNC_LOCKED_NOTE } from '../syncView'
 import {
@@ -213,7 +214,7 @@ function ThunderstoreBrowse({
           />
           <input
             type="search"
-            data-find
+            ref={searchBoxRef}
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder="Search mods"
