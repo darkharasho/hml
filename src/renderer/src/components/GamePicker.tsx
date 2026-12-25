@@ -188,6 +188,7 @@ export function GamePicker(): React.JSX.Element {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search games"
+            data-bench="game-search"
             className="h-10 w-full max-w-xl rounded-lg border border-line bg-panel pr-3 pl-9 text-sm text-fg placeholder:text-muted focus:border-ember/70 focus:outline-none"
           />
         </label>
@@ -204,7 +205,7 @@ export function GamePicker(): React.JSX.Element {
         </Button>
       </header>
 
-      <main className="flex-1 overflow-y-auto px-6 py-5">
+      <main data-bench="grid-scroll" className="flex-1 overflow-y-auto px-6 py-5">
         {error && <p className="text-sm text-danger">Could not load games: {error}</p>}
         {!error && games === null && <p className="text-sm text-muted">Loading games…</p>}
         {games && games.length === 0 && (
