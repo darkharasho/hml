@@ -1,11 +1,11 @@
 import DOMPurify from 'dompurify'
 import { marked } from 'marked'
 import { useMemo } from 'react'
-import { api } from '../api'
 import { useStore } from '../store'
+import { openMarkdownLink } from './markdownLink'
 
 // Mod READMEs are untrusted: no styles, forms or embeds survive, images load lazily without a
-// referrer, and links never navigate the window (clicks go through openExternal below).
+// referrer, and links never navigate the window (clicks go through openMarkdownLink).
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   if (node.tagName === 'IMG') {
     node.setAttribute('loading', 'lazy')
@@ -30,15 +30,7 @@ export function Markdown({ source }: { source: string }): React.JSX.Element {
     const a = (e.target as HTMLElement).closest('a')
     if (!a) return
     e.preventDefault()
-    const href = a.getAttribute('href') ?? ''
-    if (!/^https?:\/\//i.test(href)) return
-    api.openExternal(href).catch(() => {
-      // Only Thunderstore, GitHub and Nexus links open directly; copy anything else.
-      navigator.clipboard.writeText(href).then(
-        () => toast('info', 'HML only opens Thunderstore, GitHub and Nexus links. Copied it.'),
-        () => toast('error', 'HML only opens Thunderstore, GitHub and Nexus links.')
-      )
-    })
+    openMarkdownLink(a.getAttribute('href') ?? '', toast)
   }
 
   return (
