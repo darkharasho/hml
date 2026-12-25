@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { CatalogEntry } from '../../../shared/ghCatalog'
 import { api, errorMessage } from '../api'
 import { catReportUrl, catRepoUrl, listedFromPrerelease } from '../ghCatalogView'
+import { githubReadmeBase } from '../readmeBase'
 import { useStore } from '../store'
 import { compactCount, relativeTime } from '../tsView'
 import {
@@ -34,6 +35,7 @@ function CatReadme({ game, entry }: { game: string; entry: CatalogEntry }): Reac
     }
   }, [game, entry.key, entry.readme, key])
 
+  const base = useMemo(() => githubReadmeBase(entry.readme), [entry.readme])
   const frame = 'rounded-lg border border-line bg-ink/40 px-4 py-3'
   if (!entry.readme) return <p className={frame}>This mod has no README.</p>
   const shown = doc.key === key ? doc.doc : null
@@ -51,7 +53,7 @@ function CatReadme({ game, entry }: { game: string; entry: CatalogEntry }): Reac
   if (!shown.markdown.trim()) return <p className={frame}>This mod has no README.</p>
   return (
     <div className={frame}>
-      <Markdown source={shown.markdown} />
+      <Markdown source={shown.markdown} base={base} />
     </div>
   )
 }

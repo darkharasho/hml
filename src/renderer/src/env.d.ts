@@ -18,7 +18,12 @@ declare module 'react' {
   namespace JSX {
     interface IntrinsicElements {
       /** KarUI only (Markdown.karui.tsx): Markdown drawn by the host; links come to onLinkClick. */
-      'karui-markdown': { source: string; onLinkClick?: (e: { href: string }) => void }
+      'karui-markdown': {
+        source: string
+        base?: string
+        linkBase?: string
+        onLinkClick?: (e: { href: string }) => void
+      }
     }
   }
 }
