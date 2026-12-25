@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { githubReadmeBase, resolveAgainst } from '../../src/renderer/src/readmeBase'
+import {
+  githubReadmeBase,
+  resolveAgainst,
+  resolveNode,
+  type AttrNode
+} from '../../src/renderer/src/readmeBase'
 
 describe('githubReadmeBase', () => {
   it('gives the raw directory for images and the blob directory for links', () => {
@@ -44,5 +49,41 @@ describe('resolveAgainst', () => {
   it('ignores a base that is not http(s) or missing', () => {
     for (const b of [undefined, '', 'file:///home/u/', 'app://x/', 'javascript:x'])
       expect(resolveAgainst(b, 'a.png')).toBe('a.png')
+  })
+})
+
+describe('fragment-only targets', () => {
+  it('stay as they are: they mean the rendered page, not the base', () => {
+    const raw = 'https://raw.githubusercontent.com/o/r/main/docs/'
+    expect(resolveAgainst(raw, '#x')).toBe('#x')
+    expect(resolveAgainst('https://github.com/o/r/blob/main/docs/', '#install')).toBe('#install')
+  })
+})
+
+describe('resolveNode', () => {
+  const node = (tagName: string, attrs: Record<string, string>): AttrNode => ({
+    tagName,
+    getAttribute: (n) => attrs[n] ?? null,
+    setAttribute: (n, v) => void (attrs[n] = v)
+  })
+  const base = {
+    base: 'https://raw.githubusercontent.com/o/r/main/',
+    linkBase: 'https://github.com/o/r/blob/main/'
+  }
+  it('rewrites img src and a href, but not a fragment link', () => {
+    const img = { src: 'a.png' }
+    const a = { href: 'b.md' }
+    const top = { href: '#x' }
+    resolveNode(node('IMG', img), base)
+    resolveNode(node('A', a), base)
+    resolveNode(node('A', top), base)
+    expect(img.src).toBe('https://raw.githubusercontent.com/o/r/main/a.png')
+    expect(a.href).toBe('https://github.com/o/r/blob/main/b.md')
+    expect(top.href).toBe('#x')
+  })
+  it('does nothing without a base', () => {
+    const img = { src: 'a.png' }
+    resolveNode(node('IMG', img), null)
+    expect(img.src).toBe('a.png')
   })
 })

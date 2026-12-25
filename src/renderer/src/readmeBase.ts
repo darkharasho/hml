@@ -38,15 +38,32 @@ export function githubReadmeBase(readmeUrl: string | undefined): ReadmeBase | nu
 
 /**
  * `target` resolved against `base` when it is a relative reference; otherwise unchanged (an
- * absolute URL, a protocol-relative one, or a base that is not http(s)).
+ * absolute URL, a protocol-relative one, a fragment-only `#x` (it means the page being
+ * rendered, which the base is not), or a base that is not http(s)).
  */
 export function resolveAgainst(base: string | undefined, target: string): string {
   if (!base || !/^https?:\/\/[^/]/i.test(base.trim())) return target
   const t = [...target.trim()].filter((c) => c.charCodeAt(0) > 0x1f && c !== '\x7f').join('')
-  if (/^[/\\]{2}/.test(t) || /^[a-z][a-z0-9+.-]*:/i.test(t) || t === '') return target
+  if (t.startsWith('#') || /^[/\\]{2}/.test(t) || /^[a-z][a-z0-9+.-]*:/i.test(t) || t === '')
+    return target
   try {
     return new URL(t, base.trim()).href
   } catch {
     return target
   }
+}
+
+/** The part of a DOM node the README rewrite touches (so it can be tested without a DOM). */
+export interface AttrNode {
+  tagName: string
+  getAttribute(name: string): string | null
+  setAttribute(name: string, value: string): void
+}
+
+/** Rewrites a sanitized `img` src and `a` href to be absolute against `base`. */
+export function resolveNode(node: AttrNode, base: ReadmeBase | null | undefined): void {
+  const src = node.tagName === 'IMG' && node.getAttribute('src')
+  if (src) node.setAttribute('src', resolveAgainst(base?.base, src))
+  const href = node.tagName === 'A' && node.getAttribute('href')
+  if (href) node.setAttribute('href', resolveAgainst(base?.linkBase ?? base?.base, href))
 }
