@@ -31,7 +31,11 @@ export async function writeEntry(file: string, text: string, mode?: number): Pro
   if (real === null) {
     // A link to a file that isn't there yet.
     const link = await fs.readlink(file).catch(() => null)
-    if (link !== null) return writeEntry(path.resolve(path.dirname(file), link), text, mode)
+    if (link !== null) {
+      // Relative to where the link really is; the folders above it can be links too.
+      const dir = await fs.realpath(path.dirname(file))
+      return writeEntry(path.resolve(dir, link), text, mode)
+    }
   } else {
     const st = await fs.stat(real)
     if (!st.isFile() || st.size > MAX_BYTES) {

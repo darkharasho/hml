@@ -1,5 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdir, mkdtemp, readFile, readlink, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  readlink,
+  rm,
+  stat,
+  symlink,
+  writeFile
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import {
@@ -81,6 +91,18 @@ describe('shim', () => {
         expect(await readlink(link)).toBe('../hml-command')
         expect((await stat(link)).mode & 0o777).toBe(0o755)
       }
+    })
+
+    it("follows a relative link from where its folder really is, when that's linked too", async () => {
+      // ~/.local/bin -> ~/dotfiles/local/bin, whose hml is a link to ../hml-command.
+      const real = path.join(t.home, 'dotfiles', 'local', 'bin')
+      await mkdir(real, { recursive: true })
+      await rm(path.dirname(link), { recursive: true })
+      await symlink(real, path.dirname(link))
+      await symlink('../hml-command', link)
+      expect(await installShim(t)).toMatchObject({ installed: true })
+      expect(await readFile(path.join(real, '..', 'hml-command'), 'utf8')).toBe(shimContents(t))
+      expect(await readdir(path.join(t.home, '.local'))).toEqual(['bin'])
     })
   })
 })
