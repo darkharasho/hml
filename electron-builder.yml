@@ -11,7 +11,7 @@ files:
   - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
   - '!{tests,worker,docs,scripts,.github,.superpowers}/**'
-  - '!{vitest.config.mts,CLAUDE.md,.editorconfig,electron-builder.yml}'
+  - '!{vitest.config.mts,CLAUDE.md,.editorconfig,electron-builder.yml,karui.json}'
 extraResources:
   - from: resources/ecosystem-snapshot.json
     to: ecosystem-snapshot.json

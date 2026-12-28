@@ -36,9 +36,10 @@ jobs:
       - name: Unit tests
         run: npm test
 
-  # One draft for every builder to upload into. Without it the parallel builds can each create
-  # their own draft for the tag. electron-builder (releaseType: draft) uploads into an existing
-  # draft whose tag_name matches (electron-publish GitHubPublisher.getOrCreateRelease).
+  # One draft for every builder to upload into; nothing in it is public until the publish job.
+  # Without it the parallel builds could each create their own draft for the tag. The mac build's
+  # electron-builder (releaseType: draft) uploads into an existing draft whose tag_name matches
+  # (electron-publish GitHubPublisher.getOrCreateRelease).
   draft:
     needs: [test]
     runs-on: ubuntu-latest
@@ -51,9 +52,13 @@ jobs:
           tag="${GITHUB_REF#refs/tags/}"
           gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --draft --title "$tag" --notes ""
 
-  # Linux needs no code-signing. Windows is signed with Azure Artifact Signing
-  # (win.azureSignOptions in electron-builder.yml); electron-builder reads the
-  # AZURE_* credentials from the environment.
+  # Three builds each for Linux and Windows, one per update channel; karui.json says which engine
+  # each channel gets, and pins the KarUI build they are made with (docs/RELEASING.md).
+  #
+  # Windows is signed with Azure Artifact Signing (win.azureSignOptions in electron-builder.yml),
+  # which reads the AZURE_* credentials from the environment. What runs in this job is pinned: the
+  # actions by commit, the packages by package-lock.json, KarUI by its sha256. The one exception is
+  # the TrustedSigning PowerShell module, which electron-builder installs at its newest version.
   build:
     needs: [draft]
     strategy:
@@ -61,21 +66,24 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            args: --linux AppImage
+            platform: linux
+            sign: ''
           - os: windows-latest
-            args: --win nsis
+            platform: win
+            sign: --sign
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: 22.24.0
           cache: npm
+      # First, as it fails at once when karui.json pins no build.
+      - name: Get the KarUI build pinned in karui.json
+        shell: bash
+        run: node scripts/fetch-karui.mjs --platform ${{ matrix.platform }} --out "$RUNNER_TEMP/karui"
       - run: npm ci
-      # resources/ecosystem-snapshot.json is committed, so nothing is generated before packaging.
-      - name: Build app
-        run: npm run build
-      # Without these electron-builder can't authenticate to Artifact Signing.
+      # Without these nothing can authenticate to Artifact Signing.
       # Fail before the slow build instead of after it.
       - name: Check the Windows signing secrets are set
         if: runner.os == 'Windows'
@@ -88,25 +96,32 @@ jobs:
           for v in AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET; do
             [ -n "${!v}" ] || { echo "::error::Secret $v is not set (see docs/RELEASING.md)."; exit 1; }
           done
-      - name: Build and publish distributables
+      # Each build goes in $RUNNER_TEMP/release/<channel>. The output has to be outside the checkout,
+      # which the packager only reads. resources/ecosystem-snapshot.json is committed, so nothing is
+      # generated before packaging.
+      - name: Build every channel's package
+        shell: bash
+        env:
+          AZURE_TENANT_ID: ${{ runner.os == 'Windows' && secrets.AZURE_TENANT_ID || '' }}
+          AZURE_CLIENT_ID: ${{ runner.os == 'Windows' && secrets.AZURE_CLIENT_ID || '' }}
+          AZURE_CLIENT_SECRET: ${{ runner.os == 'Windows' && secrets.AZURE_CLIENT_SECRET || '' }}
+        run: |
+          node "$RUNNER_TEMP/karui/packages/packager/src/release-cli.mjs" --app . --config karui.json \
+            --host "$RUNNER_TEMP/karui/host" --out "$RUNNER_TEMP/release" --platform ${{ matrix.platform }} ${{ matrix.sign }}
+      # Before the upload. The release stays a draft if this fails, since publish needs every build.
+      - name: Verify the installers and the programs in them are signed
+        if: runner.os == 'Windows'
+        shell: bash
+        run: node scripts/verifySignatures.mjs "$RUNNER_TEMP/release"
+      # From inside the folder: a Windows path with a * in it is not expanded.
+      - name: Upload to the draft release
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-        run: npx electron-builder ${{ matrix.args }} --publish always
-      # The release stays a draft if this fails, since publish needs every build.
-      - name: Verify the Windows installer is signed
-        if: runner.os == 'Windows'
-        shell: pwsh
+          GH_REPO: ${{ github.repository }}
         run: |
-          $files = Get-ChildItem dist -Filter *.exe | Where-Object { $_.Name -like '*-setup.exe' }
-          if (-not $files) { Write-Error "No installer found in dist/"; exit 1 }
-          foreach ($f in $files) {
-            $sig = Get-AuthenticodeSignature $f.FullName
-            Write-Host "$($f.Name): $($sig.Status)"
-            if ($sig.Status -ne 'Valid') { Write-Error "$($f.Name) is not validly signed"; exit 1 }
-          }
+          cd "$RUNNER_TEMP/release"
+          gh release upload "${GITHUB_REF#refs/tags/}" ./*/* --clobber
 
   # macOS is signed + notarized with the Developer ID Application cert. The
   # signing secrets are loaded into the repo from 1Password via `gh secret set`
@@ -167,6 +182,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+      # The check below reads YAML. Without scripts, so Electron isn't downloaded.
+      - run: npm ci --ignore-scripts
+
+      # A gap here would leave some installed apps without an update, or without the way back to
+      # Electron, so the release stays a draft.
+      - name: Check the draft has every Linux and Windows update file and what they name
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${GITHUB_REF#refs/tags/}"
+          gh release download "$tag" --dir "$RUNNER_TEMP/draft" \
+            --pattern '*.yml' --pattern '*.AppImage' --pattern '*.exe' --pattern '*.exe.blockmap'
+          node scripts/checkUpdateFiles.mjs "$RUNNER_TEMP/draft" "${tag#v}"
 
       # Same parser scripts/release.mjs checks with before it tags.
       - name: Set release notes from RELEASE_NOTES.md
