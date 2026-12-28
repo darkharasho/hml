@@ -149,7 +149,8 @@ signs them, authenticating as the `github-actions-code-signing` app registration
 (it has the "Artifact Signing Certificate Profile Signer" role on the account).
 After the build, `scripts/verifySignatures.mjs` unpacks each installer, prints
 the name and signature status of each of these files, and fails the job unless
-every one is `Valid`.
+every one is `Valid` and every channel has its one installer with the engine
+`karui.json` gives it.
 
 The client secret is in 1Password (`Private/Azure Artifact Signing –
 github-actions-code-signing`). To set all three secrets on a repo without
@@ -178,7 +179,13 @@ When the secret expires, make a new one on the app registration, update the
   and SHA-512 they give (`scripts/checkUpdateFiles.mjs`). Then it sets the release
   body from `RELEASE_NOTES.md` and flips the release out of draft.
 
-If any job fails, the release stays a draft and nobody gets it.
+If a job fails before the release is public, it stays a draft and nobody gets it.
+Failed jobs can be run again; they replace what they uploaded to the draft.
+
+Once the release is public, its files stay as they are. The jobs that change it
+check that first (`scripts/draftRelease.mjs`), so running them again, or pushing
+the tag again, fails. On its own, the mac job builds again but uploads nothing.
+To change anything, bump the version and release again.
 
 ## Release files
 

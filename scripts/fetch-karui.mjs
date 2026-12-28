@@ -107,7 +107,12 @@ export async function fetchKarui({
     }
     mkdirSync(out)
     // From inside, with a relative name: GNU tar reads the C: of a Windows path as a host name.
-    execFileSync('tar', ['-xzf', `../${path.basename(file)}`], { cwd: out, stdio: 'inherit' })
+    try {
+      execFileSync('tar', ['-xzf', `../${path.basename(file)}`], { cwd: out, stdio: 'pipe' })
+    } catch (e) {
+      rmSync(out, { recursive: true, force: true })
+      throw e
+    }
   } finally {
     rmSync(file, { force: true })
   }

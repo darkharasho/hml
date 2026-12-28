@@ -11,8 +11,8 @@ import { load } from 'js-yaml'
 
 const CHANNELS = ['latest', 'karui', 'electron']
 const PLATFORMS = [
-  { suffix: '-linux', extension: '.AppImage' },
-  { suffix: '', extension: '.exe' }
+  { suffix: '-linux', ending: '.AppImage' },
+  { suffix: '', ending: '-setup.exe' }
 ]
 
 async function sha512Of(file) {
@@ -21,11 +21,10 @@ async function sha512Of(file) {
   return hash.digest('base64')
 }
 
-/** What is wrong with one file an update file names, or null. */
-async function problemWith(dir, { url: name, size, sha512 }, yml) {
-  if (typeof name !== 'string' || !/^[\w.-]+$/.test(name)) {
-    return `${yml} names ${JSON.stringify(name)}, which is not a plain file name`
-  }
+/** What is wrong with a file the update file `yml` names, or null if it is `name`, whole. */
+async function problemWith(dir, { url, size, sha512 }, yml, name) {
+  // Another channel's file could be whole too, but it can have the other engine.
+  if (url !== name) return `${yml} names ${JSON.stringify(url)}, not ${name}`
   if (typeof size !== 'number') return `${yml} gives no size for ${name}`
   if (typeof sha512 !== 'string') return `${yml} gives no SHA-512 for ${name}`
   const file = path.join(dir, name)
@@ -49,9 +48,8 @@ async function problemWith(dir, { url: name, size, sha512 }, yml) {
  */
 export async function checkUpdateFiles(dir, version) {
   const problems = []
-  const namedBy = new Map()
   for (const channel of CHANNELS) {
-    for (const { suffix, extension } of PLATFORMS) {
+    for (const { suffix, ending } of PLATFORMS) {
       const yml = `${channel}${suffix}.yml`
       if (!existsSync(path.join(dir, yml))) {
         problems.push(`${yml} is missing`)
@@ -68,15 +66,10 @@ export async function checkUpdateFiles(dir, version) {
         problems.push(`${yml} is for version ${update?.version}, not ${version}`)
       }
       const files = Array.isArray(update?.files) ? update.files : []
-      if (!files.some((file) => String(file?.url).endsWith(extension))) {
-        problems.push(`${yml} names no ${extension}`)
-        continue
-      }
+      if (files.length === 0) problems.push(`${yml} names no file`)
+      const name = `hml${channel === 'latest' ? '' : `-${channel}`}-${version}${ending}`
       for (const file of files) {
-        const other = namedBy.get(file.url)
-        if (other) problems.push(`${other} and ${yml} both name ${file.url}`)
-        namedBy.set(file.url, yml)
-        const problem = await problemWith(dir, file, yml)
+        const problem = await problemWith(dir, file ?? {}, yml, name)
         if (problem) problems.push(problem)
       }
     }

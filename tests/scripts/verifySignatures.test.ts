@@ -32,55 +32,100 @@ function installer(channel: string, name: string, files: string[]): void {
   add(path.join(dir, name), path.dirname(plugins))
 }
 
-/** Checks them with every file `Valid`, but for the names in `statuses`. */
+const BETA = [
+  { channel: 'latest', engine: 'electron' },
+  { channel: 'karui', engine: 'karui' },
+  { channel: 'electron', engine: 'electron' }
+]
+const LATEST = 'hml-1.13.0-setup.exe'
+const KARUI_EXE = 'hml-karui-1.13.0-setup.exe'
+const ELECTRON_EXE = 'hml-electron-1.13.0-setup.exe'
+
+function beta(karuiFiles = KARUI): void {
+  installer('latest', LATEST, ELECTRON)
+  installer('karui', KARUI_EXE, karuiFiles)
+  installer('electron', ELECTRON_EXE, ELECTRON)
+}
+
+/** Checks the beta's three installers with every file `Valid`, but for the names in `statuses`. */
 const verify = (statuses: Record<string, string> = {}): { lines: string[]; ok: boolean } =>
-  verifySignatures(path.join(root, 'release'), {
+  verifySignatures(path.join(root, 'release'), BETA, {
     sevenZip: path7za,
     statusOf: (file) => statuses[path.basename(file)] ?? 'Valid'
   })
 
 describe('verifySignatures', () => {
-  it('checks each installer and the programs in it', () => {
-    installer('latest', 'hml-1.13.0-setup.exe', ELECTRON)
-    installer('karui', 'hml-karui-1.13.0-setup.exe', KARUI)
+  it('checks each planned installer and the programs in it', () => {
+    beta()
     expect(verify()).toEqual({
       ok: true,
       lines: [
-        'hml-karui-1.13.0-setup.exe: Valid',
-        'hml-karui-1.13.0-setup.exe, hml.exe: Valid',
-        'hml-karui-1.13.0-setup.exe, hml-rescue.exe: Valid',
-        'hml-1.13.0-setup.exe: Valid',
-        'hml-1.13.0-setup.exe, hml.exe: Valid'
+        `${LATEST}: Valid`,
+        `${LATEST}, hml.exe: Valid`,
+        `${KARUI_EXE}: Valid`,
+        `${KARUI_EXE}, hml.exe: Valid`,
+        `${KARUI_EXE}, hml-rescue.exe: Valid`,
+        `${ELECTRON_EXE}: Valid`,
+        `${ELECTRON_EXE}, hml.exe: Valid`
       ]
     })
   })
 
-  it.each(['hml-karui-1.13.0-setup.exe', 'hml.exe', 'hml-rescue.exe'])(
-    'fails when %s is not signed',
-    (name) => {
-      installer('karui', 'hml-karui-1.13.0-setup.exe', KARUI)
-      const { ok, lines } = verify({ [name]: 'NotSigned' })
-      expect(ok).toBe(false)
-      expect(lines.filter((line) => line.endsWith(': NotSigned'))).toHaveLength(1)
-    }
-  )
+  it.each([
+    [KARUI_EXE, 1],
+    ['hml.exe', 3],
+    ['hml-rescue.exe', 1]
+  ])('fails when %s is not signed', (name, times) => {
+    beta()
+    const { ok, lines } = verify({ [name]: 'NotSigned' })
+    expect(ok).toBe(false)
+    expect(lines.filter((line) => line.endsWith(': NotSigned'))).toHaveLength(times)
+  })
 
-  it('fails when a KarUI build has no rescue program', () => {
-    installer('karui', 'hml-karui-1.13.0-setup.exe', ['hml.exe', 'resources/app/package.json'])
+  it.each([
+    ['no rescue program', ['hml.exe', 'resources/app/package.json']],
+    ['no hml.exe', ['hml-rescue.exe', 'resources/app/package.json']]
+  ])('fails when a KarUI build has %s', (_what, files) => {
+    beta(files)
+    const { ok, lines } = verify()
+    expect(ok).toBe(false)
+    expect(lines.filter((line) => line.endsWith('.exe: missing'))).toHaveLength(1)
+  })
+
+  it('fails when a channel has the other engine than planned', () => {
+    beta(ELECTRON)
     expect(verify()).toMatchObject({
       ok: false,
-      lines: expect.arrayContaining(['hml-karui-1.13.0-setup.exe, hml-rescue.exe: missing'])
+      lines: expect.arrayContaining([`${KARUI_EXE}: an electron build, not the planned karui one`])
+    })
+    rmSync(path.join(root, 'release'), { recursive: true })
+    beta()
+    rmSync(path.join(root, 'release/latest'), { recursive: true })
+    installer('latest', LATEST, KARUI)
+    expect(verify()).toMatchObject({
+      ok: false,
+      lines: expect.arrayContaining([`${LATEST}: a karui build, not the planned electron one`])
     })
   })
 
-  it('fails when there is no installer at all', () => {
-    mkdirSync(path.join(root, 'release'))
-    expect(() => verify()).toThrow(/no installer/)
+  it('fails when a channel has no installer, or two', () => {
+    installer('latest', LATEST, ELECTRON)
+    installer('karui', KARUI_EXE, KARUI)
+    expect(() => verify()).toThrow('electron has 0 installers, not 1')
+    installer('electron', ELECTRON_EXE, ELECTRON)
+    installer('electron', 'hml-electron-1.12.3-setup.exe', ELECTRON)
+    expect(() => verify()).toThrow('electron has 2 installers, not 1')
+  })
+
+  it('fails when there is an installer nobody planned', () => {
+    beta()
+    installer('beta', 'hml-beta-1.13.0-setup.exe', KARUI)
+    expect(() => verify()).toThrow('hml-beta-1.13.0-setup.exe')
   })
 
   it("fails when an installer can't be opened", () => {
-    installer('karui', 'hml-karui-1.13.0-setup.exe', KARUI)
-    writeFileSync(path.join(root, 'release/karui/hml-karui-1.13.0-setup.exe'), 'MZ')
-    expect(() => verify()).toThrow(/hml-karui-1\.13\.0-setup\.exe can't be unpacked/)
+    beta()
+    writeFileSync(path.join(root, 'release/karui', KARUI_EXE), 'MZ')
+    expect(() => verify()).toThrow(`${KARUI_EXE} can't be unpacked`)
   })
 })

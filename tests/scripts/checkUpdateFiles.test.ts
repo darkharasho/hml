@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { dump } from 'js-yaml'
@@ -70,36 +70,35 @@ describe('checkUpdateFiles', () => {
     writeFileSync(path.join(dir, 'latest.yml'), yml)
     expect(await check()).toEqual([
       'latest.yml is for version 1.12.3, not 1.13.0',
-      'latest.yml names no .exe'
+      'latest.yml names no file'
     ])
   })
 
-  it('reports an update file that names the wrong kind of file, no size or no checksum', async () => {
-    build('karui.yml', 'hml-karui-1.13.0.AppImage')
+  it('reports an update file without a size or a checksum', async () => {
     build('latest-linux.yml', 'hml-1.13.0.AppImage', { size: undefined })
     build('electron-linux.yml', 'hml-electron-1.13.0.AppImage', { sha512: undefined })
     expect(await check()).toEqual([
       'latest-linux.yml gives no size for hml-1.13.0.AppImage',
-      'karui.yml names no .exe',
       'electron-linux.yml gives no SHA-512 for hml-electron-1.13.0.AppImage'
     ])
   })
 
-  it('reports two update files that name the same file: one channel would get the other engine', async () => {
-    build('karui-linux.yml', 'hml-1.13.0.AppImage')
-    expect(await check()).toEqual([
-      'latest-linux.yml and karui-linux.yml both name hml-1.13.0.AppImage'
-    ])
+  it.each([
+    // Another channel's: the file is whole, but people would change engine.
+    ['karui.yml', 'hml-electron-1.13.0-setup.exe', 'hml-karui-1.13.0-setup.exe'],
+    ['electron-linux.yml', 'hml-1.13.0.AppImage', 'hml-electron-1.13.0.AppImage'],
+    ['karui.yml', 'hml-karui-1.13.0.AppImage', 'hml-karui-1.13.0-setup.exe'],
+    ['latest.yml', 'hml-1.12.3-setup.exe', 'hml-1.13.0-setup.exe'],
+    ['karui-linux.yml', '../hml.AppImage', 'hml-karui-1.13.0.AppImage']
+  ])('reports %s naming %s', async (yml, name, right) => {
+    build(yml, 'other', { url: name })
+    expect(await check()).toEqual([`${yml} names "${name}", not ${right}`])
   })
 
-  it('reports a name with a folder in it and a file that is not YAML', async () => {
-    build('karui-linux.yml', 'hml-karui-1.13.0.AppImage', { url: '../hml.AppImage' })
-    appendFileSync(path.join(dir, 'electron.yml'), '\n{')
+  it('reports a file that is not YAML', async () => {
+    writeFileSync(path.join(dir, 'electron.yml'), 'a: 1\n{')
     const problems = await check()
-    expect(problems[0]).toBe(
-      'karui-linux.yml names "../hml.AppImage", which is not a plain file name'
-    )
-    expect(problems[1]).toMatch(/^electron\.yml can't be read: /)
-    expect(problems).toHaveLength(2)
+    expect(problems).toHaveLength(1)
+    expect(problems[0]).toMatch(/^electron\.yml can't be read: /)
   })
 })

@@ -8,6 +8,12 @@ on:
 permissions:
   contents: write
 
+# Two runs for one tag would change the same draft. The second waits; stopping the first could
+# leave files half uploaded.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -44,13 +50,16 @@ jobs:
     needs: [test]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Fails if the tag's release is already public, and with it every job after this one.
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-        run: |
-          tag="${GITHUB_REF#refs/tags/}"
-          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --draft --title "$tag" --notes ""
+        run: node scripts/draftRelease.mjs "${GITHUB_REF#refs/tags/}" --create
 
   # Three builds each for Linux and Windows, one per update channel; karui.json says which engine
   # each channel gets, and pins the KarUI build they are made with (docs/RELEASING.md).
@@ -112,7 +121,8 @@ jobs:
       - name: Verify the installers and the programs in them are signed
         if: runner.os == 'Windows'
         shell: bash
-        run: node scripts/verifySignatures.mjs "$RUNNER_TEMP/release"
+        run: node scripts/verifySignatures.mjs "$RUNNER_TEMP/release" "$RUNNER_TEMP/karui"
+      # The check is repeated because this job can be run again alone, and --clobber deletes files.
       # From inside the folder: a Windows path with a * in it is not expanded.
       - name: Upload to the draft release
         shell: bash
@@ -120,8 +130,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: |
+          tag="${GITHUB_REF#refs/tags/}"
+          node scripts/draftRelease.mjs "$tag"
           cd "$RUNNER_TEMP/release"
-          gh release upload "${GITHUB_REF#refs/tags/}" ./*/* --clobber
+          gh release upload "$tag" ./*/* --clobber
 
   # macOS is signed + notarized with the Developer ID Application cert. The
   # signing secrets are loaded into the repo from 1Password via `gh secret set`
@@ -185,6 +197,13 @@ jobs:
           cache: npm
       # The check below reads YAML. Without scripts, so Electron isn't downloaded.
       - run: npm ci --ignore-scripts
+
+      # Run again alone, this job would replace a public release's notes.
+      - name: Check the release is still a draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: node scripts/draftRelease.mjs "${GITHUB_REF#refs/tags/}"
 
       # A gap here would leave some installed apps without an update, or without the way back to
       # Electron, so the release stays a draft.

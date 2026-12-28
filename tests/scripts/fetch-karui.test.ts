@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import {
   existsSync,
   mkdirSync,
@@ -150,6 +150,15 @@ describe('fetchKarui', () => {
     writeFileSync(local, 'something else')
     await expect(run(serve, { archive: local })).rejects.toThrow(/sha256/i)
     expect(asked).toEqual([])
+    expectNothingLeft()
+  })
+
+  it("leaves no partial folder when the archive can't be unpacked", async () => {
+    // Cut off, but pinned like that: tar unpacks its start and then fails.
+    writeFileSync(path.join(dir, 'tree', 'host', 'karui'), randomBytes(1_000_000))
+    execFileSync('tar', ['-czf', NAME, '-C', 'tree', '.'], { cwd: dir })
+    archive = readFileSync(path.join(dir, NAME)).subarray(0, 500_000)
+    await expect(run(serve)).rejects.toThrow(/tar/)
     expectNothingLeft()
   })
 

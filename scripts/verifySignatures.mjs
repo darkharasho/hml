@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -19,33 +19,53 @@ function authenticodeStatus(file) {
   return (run.status === 0 && run.stdout.trim()) || 'could not be checked'
 }
 
+/** The one installer in `dir`'s folder for each planned channel; throws if there are others. */
+function plannedInstallers(dir, plan) {
+  const found = readdirSync(dir, { recursive: true }).filter((name) => name.endsWith('.exe'))
+  const planned = plan.map(({ channel, engine }) => {
+    const names = found.filter((name) => path.dirname(name) === channel)
+    if (names.length !== 1) throw new Error(`${channel} has ${names.length} installers, not 1.`)
+    return { file: names[0], engine }
+  })
+  const other = found.find((name) => !planned.some(({ file }) => file === name))
+  if (other) throw new Error(`${path.basename(other)} belongs to no planned channel.`)
+  return planned
+}
+
 /**
- * Checks the installers in `dir`'s folders. Returns a line per file, and whether all are `Valid`.
+ * Checks the installers karui-release made in `dir` for `plan` (its planRelease's): each is there,
+ * has the planned engine and is signed. Returns a line per file, and whether all are right.
  * 7-Zip has to be the full one (`7z`), which reads NSIS installers.
  */
-export function verifySignatures(dir, { sevenZip = '7z', statusOf = authenticodeStatus } = {}) {
-  const installers = readdirSync(dir, { recursive: true }).filter((name) => name.endsWith('.exe'))
-  if (installers.length === 0) throw new Error(`There is no installer in ${dir}.`)
+export function verifySignatures(
+  dir,
+  plan,
+  { sevenZip = '7z', statusOf = authenticodeStatus } = {}
+) {
   const lines = []
   let ok = true
   const report = (name, status) => {
     lines.push(`${name}: ${status}`)
     ok &&= status === 'Valid'
   }
-  for (const installer of installers.sort()) {
-    const name = path.basename(installer)
-    report(name, statusOf(path.join(dir, installer)))
+  for (const { file, engine } of plannedInstallers(dir, plan)) {
+    const name = path.basename(file)
+    report(name, statusOf(path.join(dir, file)))
     const work = mkdtempSync(path.join(tmpdir(), 'hml-signatures-'))
     const unpack = (archive, ...files) =>
       execFileSync(sevenZip, ['e', '-y', `-o${work}`, archive, ...files], { stdio: 'ignore' })
     try {
-      unpack(path.join(dir, installer), '-r', 'app-64.7z')
+      unpack(path.join(dir, file), '-r', 'app-64.7z')
       unpack(path.join(work, 'app-64.7z'), 'hml.exe', 'hml-rescue.exe', 'resources/app.asar')
-      // Only Electron's build has an app.asar, and only KarUI's a rescue program.
-      const isElectron = existsSync(path.join(work, 'app.asar'))
-      for (const program of isElectron ? ['hml.exe'] : ['hml.exe', 'hml-rescue.exe']) {
-        const file = path.join(work, program)
-        report(`${name}, ${program}`, existsSync(file) ? statusOf(file) : 'missing')
+      // Only Electron's build has an app.asar.
+      const actual = existsSync(path.join(work, 'app.asar')) ? 'electron' : 'karui'
+      if (actual !== engine) {
+        const article = actual === 'electron' ? 'an' : 'a'
+        report(name, `${article} ${actual} build, not the planned ${engine} one`)
+      }
+      for (const program of engine === 'karui' ? ['hml.exe', 'hml-rescue.exe'] : ['hml.exe']) {
+        const unpacked = path.join(work, program)
+        report(`${name}, ${program}`, existsSync(unpacked) ? statusOf(unpacked) : 'missing')
       }
     } catch (e) {
       throw new Error(`${name} can't be unpacked (${e.status ?? e.code}).`, { cause: e })
@@ -56,12 +76,19 @@ export function verifySignatures(dir, { sevenZip = '7z', statusOf = authenticode
   return { lines, ok }
 }
 
-// `node scripts/verifySignatures.mjs <folder>`, on Windows
+// `node scripts/verifySignatures.mjs <karui-release's --out> <fetch-karui's --out>`, on Windows
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const { lines, ok } = verifySignatures(process.argv[2])
+    const [dir, karui] = process.argv.slice(2)
+    if (!dir || !karui)
+      throw new Error('usage: verifySignatures.mjs <release folder> <KarUI folder>')
+    // The plan the builds were made by.
+    const release = path.resolve(karui, 'packages/packager/src/release.mjs')
+    const { planRelease } = await import(pathToFileURL(release).href)
+    const config = JSON.parse(readFileSync(new URL('../karui.json', import.meta.url), 'utf8'))
+    const { lines, ok } = verifySignatures(dir, planRelease({ ...config, platform: 'win' }))
     for (const line of lines) console.log(line)
-    if (!ok) throw new Error('Every file must be Valid.')
+    if (!ok) throw new Error('Every file must be Valid, and every build as planned.')
   } catch (e) {
     console.error(e.message)
     process.exit(1)
