@@ -5,7 +5,10 @@ import { installProblem } from './updateSpace'
 import { isMainFrameRequest } from './windowFrame'
 
 /** Creates HML's updater, answers its channels and forwards its state to the window. */
-export function registerUpdates(getWindow: () => BrowserWindow | null): Updater {
+export function registerUpdates(
+  getWindow: () => BrowserWindow | null,
+  onMoved: (appImage: string) => void
+): Updater {
   const updater = createUpdater({
     isPackaged: app.isPackaged,
     version: app.getVersion(),
@@ -26,7 +29,8 @@ export function registerUpdates(getWindow: () => BrowserWindow | null): Updater 
       }
     },
     installProblem: (file) =>
-      installProblem({ platform: process.platform, appImage: process.env['APPIMAGE'], file })
+      installProblem({ platform: process.platform, appImage: process.env['APPIMAGE'], file }),
+    onMoved
   })
   app.on('will-quit', () => updater.beforeQuit())
   for (const m of UPDATE_METHODS) {

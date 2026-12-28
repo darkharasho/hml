@@ -33,6 +33,17 @@ describe('installProblem', () => {
     )
   })
 
+  it('counts in fragments, the unit of the free space', () => {
+    // 1 MB. As blocks of `bsize` it would be 1 GB.
+    const statfs = (): ReturnType<DiskPort['statfs']> => ({
+      bavail: 1000,
+      bsize: 1_000_000,
+      frsize: 1000,
+      blocks: 1_000_000
+    })
+    expect(installProblem(update, { ...disks(2, 0), statfs })).toContain("There isn't enough space")
+  })
+
   it('needs no room on the same disk, where the file is only renamed', () => {
     const port = disks(1, 0)
     expect(installProblem(update, port)).toBeNull()

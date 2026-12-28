@@ -35,6 +35,11 @@ export interface UpdaterDeps {
   onState(state: UpdateState): void
   /** Why the downloaded update `file` can't be installed now, or null. Must be synchronous. */
   installProblem(file: string): string | null
+  /**
+   * An update gave the AppImage a new name and it is at this path now. HML quits right after, or is
+   * quitting, so the work must be synchronous.
+   */
+  onMoved(appImage: string): void
   setInterval?: (fn: () => void, ms: number) => unknown
   warn?: (message: string) => void
 }
@@ -61,19 +66,27 @@ export function createUpdater(deps: UpdaterDeps): Updater {
   /** Set once electron-updater is loaded. */
   let updater: AutoUpdaterLike | null = null
   let downloadedFile: string | null = null
+  /** The state after a downloaded update was not installed. It stays until there is a better one. */
+  let refused: Extract<UpdateState, { status: 'error' }> | null = null
 
   const set = (next: UpdateState): void => {
+    refused = null
     state = next
     deps.onState(next)
   }
   const busy = (): boolean => state.status === 'downloading' || state.status === 'downloaded'
+
+  /** A failed check changes nothing for an update that only waits for room. */
+  const failed = (e: unknown): void => {
+    if (!refused) set({ status: 'error', message: firstLine(e) })
+  }
 
   function ensure(): Promise<AutoUpdaterLike> {
     loading ??= deps.load().then((u) => {
       u.autoDownload = true
       u.autoInstallOnAppQuit = true
       u.on('checking-for-update', () => {
-        if (!busy()) set({ status: 'checking' })
+        if (!busy() && !refused) set({ status: 'checking' })
       })
       u.on('update-available', (info: { version: string }) =>
         set({ status: 'downloading', version: info.version, percent: null })
@@ -90,7 +103,8 @@ export function createUpdater(deps: UpdaterDeps): Updater {
         downloadedFile = info.downloadedFile ?? null
         set({ status: 'downloaded', version: info.version })
       })
-      u.on('error', (e: unknown) => set({ status: 'error', message: firstLine(e) }))
+      u.on('error', failed)
+      u.on('appimage-filename-updated', deps.onMoved)
       updater = u
       return u
     })
@@ -113,9 +127,8 @@ export function createUpdater(deps: UpdaterDeps): Updater {
       download?.catch(() => undefined)
       return { ok: true }
     } catch (e) {
-      const message = firstLine(e)
-      set({ status: 'error', message })
-      return { ok: false, error: message }
+      failed(e)
+      return { ok: false, error: firstLine(e) }
     }
   }
 
@@ -138,16 +151,17 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     },
     check,
     async restart() {
-      const ready =
-        state.status === 'downloaded'
-          ? state.version
-          : state.status === 'error'
-            ? state.ready
-            : undefined
+      const ready = state.status === 'downloaded' ? state.version : refused?.ready
       if (ready === undefined) return
       const u = await ensure()
       const message = problem()
-      if (message) return set({ status: 'error', message, ready })
+      if (message) {
+        const next = { status: 'error', message, ready } as const
+        set(next)
+        refused = next
+        return
+      }
+      refused = null
       u.quitAndInstall()
     },
     beforeQuit() {

@@ -9,7 +9,8 @@ import {
   safeStorage
 } from 'electron'
 import { execFile, spawn } from 'node:child_process'
-import { mkdir, readdir, stat } from 'node:fs/promises'
+import { statSync } from 'node:fs'
+import { mkdir, readdir } from 'node:fs/promises'
 import { homedir, release as osRelease, type as osType } from 'node:os'
 import { dirname, join } from 'path'
 import { pathToFileURL } from 'node:url'
@@ -22,7 +23,7 @@ import { registerUpdates } from './updateIpc'
 import { createServices, type ServiceDeps, type Services } from './services'
 import { findCliArgs, runCli, type CliPort, type CliResult } from './cli/commands'
 import { cliEndpoint, sendCliRequest, startCliServer } from './cli/transport'
-import { launchesAfterCli } from './cli/turnedAway'
+import { launchesAfterCli, lockData, type TurnedAway } from './cli/turnedAway'
 import { writeEntry } from './entryFile'
 import type { HmlEvent, NxTarget } from '../shared/types'
 import {
@@ -33,7 +34,7 @@ import {
   type HandlerPort
 } from './nexus/nxm'
 import { nexusPagesFor } from './nexus/pagesWindow'
-import { repairLinuxEntries, runningAppImage } from './linuxEntries'
+import { installedCommand, repairLinuxEntries, runningAppImage } from './linuxEntries'
 import { GH_CHECK_INTERVAL_MS } from './github/service'
 import { SYNC_FOLLOW_POLL_MS, SYNC_POLL_MS } from './sync/service'
 import { makePaths } from './store/paths'
@@ -261,20 +262,29 @@ function serviceEmit(e: HmlEvent): void {
   }
 }
 
+/** Starts a program that outlives this one. Resolves once it runs, or was found not to. */
+function startDetached([program, ...args]: string[]): Promise<void> {
+  return new Promise((done) => {
+    // Without this process's output, whose reader would wait until HML closes.
+    const child = spawn(program, args, { detached: true, stdio: 'ignore' })
+    child.once('spawn', done)
+    child.once('error', (e) => {
+      console.warn(`hml: HML could not be opened: ${e.message}`)
+      done()
+    })
+    child.unref()
+  })
+}
+
 /** Prints a CLI result and exits once the output is flushed, after starting `launches`. */
 function finishCli(r: CliResult, launches: () => string[][] = () => []): void {
-  const exit = (): void => {
+  const exit = async (): Promise<void> => {
     const commands = launches()
     if (commands.length) app.releaseSingleInstanceLock()
-    for (const [program, ...args] of commands) {
-      // Without this process's output, whose reader would wait until HML closes.
-      const child = spawn(program, args, { detached: true, stdio: 'ignore' })
-      child.on('error', () => undefined)
-      child.unref()
-    }
+    await Promise.all(commands.map(startDetached))
     app.exit(r.code)
   }
-  process.stderr.write(r.stderr, () => process.stdout.write(r.stdout, exit))
+  process.stderr.write(r.stderr, () => process.stdout.write(r.stdout, () => void exit()))
 }
 
 /**
@@ -284,8 +294,13 @@ function finishCli(r: CliResult, launches: () => string[][] = () => []): void {
 async function runCliProcess(argv: string[]): Promise<void> {
   app.dock?.hide()
   const endpoint = cliEndpoint(app.getPath('userData'), process.platform)
-  const turnedAway: string[][] = []
-  const launches = (): string[][] => launchesAfterCli(turnedAway, hmlCommand())
+  const turnedAway: TurnedAway[] = []
+  const launches = (): string[][] =>
+    launchesAfterCli(turnedAway, {
+      own: hmlCommand(),
+      installed: () => (process.platform === 'linux' ? installedCommand(homedir()) : null),
+      isFile
+    })
   try {
     const forwarded = await sendCliRequest(endpoint, argv, process.cwd())
     if (forwarded) return finishCli(forwarded)
@@ -297,7 +312,10 @@ async function runCliProcess(argv: string[]): Promise<void> {
       })
     }
     // Until the command is done, an HML that is opened hands itself over to this process.
-    app.on('second-instance', (_event, args) => turnedAway.push(args))
+    app.on('second-instance', (_event, args, _cwd, data) => {
+      // AppImages are Linux's.
+      turnedAway.push({ argv: args, data: process.platform === 'linux' ? data : undefined })
+    })
     await app.whenReady()
     const svc = createServices({ ...serviceDeps(), notify: undefined })
     finishCli(
@@ -320,7 +338,7 @@ async function runCliProcess(argv: string[]): Promise<void> {
 // `hml --cli …` runs one command and exits; it never opens a window or takes the lock up front.
 const cliArgv = findCliArgs(process.argv)
 if (cliArgv) void runCliProcess(cliArgv)
-const hasLock = cliArgv ? false : app.requestSingleInstanceLock()
+const hasLock = cliArgv ? false : app.requestSingleInstanceLock(lockData(ownAppImage()))
 if (!hasLock && !cliArgv) app.quit()
 
 let services: ReturnType<typeof createServices> | null = null
@@ -345,23 +363,40 @@ const nexusPages = nexusPagesFor(process.versions, {
   onFile: (ref, data, target) => void services?.handleNexusDownload(ref, data, target)
 })
 
-/** False only when the file is certainly gone. */
-const fileExists = (file: string): Promise<boolean> =>
-  stat(file).then(
-    () => true,
-    (e: NodeJS.ErrnoException) => e.code !== 'ENOENT'
-  )
-
-/** After an update gave the AppImage a new name, HML's own entries follow it. */
-async function repairEntries(): Promise<void> {
+function isFile(file: string): boolean {
   try {
-    const appImage = await runningAppImage({
-      platform: process.platform,
-      isPackaged: app.isPackaged,
-      env: process.env,
-      execPath: process.execPath
-    })
-    if (appImage) await repairLinuxEntries({ home: homedir(), appImage, exists: fileExists })
+    return statSync(file).isFile()
+  } catch {
+    return false
+  }
+}
+
+/** False only when the file is certainly gone. */
+function fileExists(file: string): boolean {
+  try {
+    statSync(file)
+    return true
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code !== 'ENOENT'
+  }
+}
+
+/** The AppImage HML was started from. An update may have replaced it since. */
+function ownAppImage(): string | null {
+  return runningAppImage({
+    platform: process.platform,
+    isPackaged: app.isPackaged,
+    env: process.env,
+    execPath: process.execPath
+  })
+}
+
+/** After an update gave the AppImage a new name, `movedTo`, HML's own entries follow it. */
+function repairEntries(movedTo?: string): void {
+  try {
+    const own = ownAppImage()
+    const appImage = movedTo ?? own
+    if (own && appImage) repairLinuxEntries({ home: homedir(), appImage, exists: fileExists })
   } catch (e) {
     console.warn(
       `Repairing HML's desktop entries failed: ${e instanceof Error ? e.message : String(e)}`
@@ -464,14 +499,14 @@ if (hasLock)
       optimizer.watchWindowShortcuts(window)
     })
 
-    void repairEntries()
+    repairEntries()
 
     services = createServices(serviceDeps())
     void startCli(services)
     const ready = services
     registerIpc(ready)
     registerWindowIpc()
-    const updates = registerUpdates(() => mainWindowRef)
+    const updates = registerUpdates(() => mainWindowRef, repairEntries)
     protocol.handle(ART_SCHEME, (request) => ready.serveArt(request.url))
 
     // A link that launched HML is handled once the renderer can receive the event.

@@ -48,6 +48,7 @@ function setup(isPackaged = true): {
   load: Mock<() => Promise<AutoUpdaterLike>>
   warn: Mock<(m: string) => void>
   installProblem: Mock<(file: string) => string | null>
+  onMoved: Mock<(appImage: string) => void>
   updater: Updater
 } {
   const u = fakeUpdater()
@@ -55,15 +56,17 @@ function setup(isPackaged = true): {
   const load = vi.fn<() => Promise<AutoUpdaterLike>>(async () => u)
   const warn = vi.fn<(m: string) => void>()
   const installProblem = vi.fn<(file: string) => string | null>(() => null)
+  const onMoved = vi.fn<(appImage: string) => void>()
   const updater = createUpdater({
     isPackaged,
     version: '1.0.0',
     load,
     onState: (s) => states.push(s),
     installProblem,
+    onMoved,
     warn
   })
-  return { u, states, load, warn, installProblem, updater }
+  return { u, states, load, warn, installProblem, onMoved, updater }
 }
 
 describe('dev build', () => {
@@ -169,6 +172,13 @@ describe('packaged build', () => {
     await new Promise((r) => setTimeout(r, 0))
   })
 
+  test('passes on where the update put the AppImage, at once', async () => {
+    const { updater, u, onMoved } = setup()
+    await updater.check()
+    u.emit('appimage-filename-updated', '/apps/hml-1.1.0.AppImage')
+    expect(onMoved).toHaveBeenCalledWith('/apps/hml-1.1.0.AppImage')
+  })
+
   test('restart installs only once an update is downloaded', async () => {
     const { updater, u } = setup()
     await updater.check()
@@ -200,6 +210,29 @@ describe('an update that would not fit', () => {
     await updater.restart()
     expect(u.installs).toBe(1)
     expect(u.checks).toBe(1)
+  })
+
+  test('a check that fails meanwhile keeps the update that is ready', async () => {
+    const { updater, u, installProblem } = setup()
+    await updater.check()
+    u.emit('update-downloaded', downloaded)
+    installProblem.mockReturnValue(problem)
+    await updater.restart()
+    const blocked = await updater.getState()
+    u.nextCheck = async () => {
+      u.emit('checking-for-update')
+      expect(await updater.getState()).toEqual(blocked)
+      u.emit('error', new Error('offline'))
+      throw new Error('offline')
+    }
+    expect(await updater.check()).toEqual({ ok: false, error: 'offline' })
+    expect(await updater.getState()).toEqual(blocked)
+    installProblem.mockReturnValue(null)
+    await updater.restart()
+    expect(u.installs).toBe(1)
+    // What goes wrong in the install itself is told.
+    u.emit('error', new Error('mv failed'))
+    expect(await updater.getState()).toEqual({ status: 'error', message: 'mv failed' })
   })
 
   test('a newer update can still be found meanwhile', async () => {
@@ -265,6 +298,7 @@ describe('scheduling', () => {
       load: async () => u,
       onState: () => undefined,
       installProblem: () => null,
+      onMoved: () => undefined,
       setInterval: (fn, ms) => {
         intervals.push(ms)
         return setInterval(fn, ms)

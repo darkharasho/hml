@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import {
   chmod,
   lstat,
@@ -19,7 +20,12 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { shimContents, type ShimTarget } from '../../src/main/cli/shim'
-import { isKarui, repairLinuxEntries, runningAppImage } from '../../src/main/linuxEntries'
+import {
+  installedCommand,
+  isKarui,
+  repairLinuxEntries,
+  runningAppImage
+} from '../../src/main/linuxEntries'
 import { linuxDesktopEntry } from '../../src/main/nexus/nxm'
 
 const OLD = '/home/me/AppImages/hml-1.12.3.AppImage'
@@ -56,10 +62,10 @@ async function repair(
   ...present: string[]
 ): Promise<{ nxm: boolean; shim: boolean; asked: string[] }> {
   const asked: string[] = []
-  const r = await repairLinuxEntries({
+  const r = repairLinuxEntries({
     home,
     appImage,
-    exists: async (p) => {
+    exists: (p) => {
       asked.push(p)
       return present.includes(p)
     }
@@ -74,6 +80,16 @@ describe.skipIf(process.platform === 'win32')('repairLinuxEntries', () => {
     expect(await repair(NEW, NEW)).toMatchObject({ nxm: true, shim: true })
     expect(await entries()).toEqual([linuxDesktopEntry(NEW), shimText(NEW)])
     expect((await stat(shim)).mode & 0o111).not.toBe(0)
+  })
+
+  it('is done when it returns, as HML quits right after an update moved it', async () => {
+    await writeEntries(linuxDesktopEntry(OLD), shimText(OLD))
+    const r = repairLinuxEntries({ home, appImage: NEW, exists: (p) => p === NEW })
+    expect(r).toEqual({ nxm: true, shim: true })
+    expect([readFileSync(nxmFile, 'utf8'), readFileSync(shim, 'utf8')]).toEqual([
+      linuxDesktopEntry(NEW),
+      shimText(NEW)
+    ])
   })
 
   it('leaves entries alone while their AppImage still exists', async () => {
@@ -219,6 +235,19 @@ describe.skipIf(process.platform === 'win32')('repairLinuxEntries', () => {
   })
 })
 
+describe.skipIf(process.platform === 'win32')('installedCommand', () => {
+  it('is what the hml command starts, if HML wrote it', async () => {
+    expect(installedCommand(home)).toBeNull()
+    await writeEntries('', shimText(NEW))
+    expect(installedCommand(home)).toBe(NEW)
+    await writeFile(shim, '#!/bin/sh\nexec something\n')
+    expect(installedCommand(home)).toBeNull()
+    await rm(shim)
+    await symlink(shim, shim)
+    expect(installedCommand(home)).toBeNull()
+  })
+})
+
 describe.skipIf(process.platform === 'win32')('runningAppImage', () => {
   let mount: string
   beforeEach(async () => {
@@ -229,7 +258,7 @@ describe.skipIf(process.platform === 'win32')('runningAppImage', () => {
     }
   })
 
-  const ask = (
+  const ask = async (
     o: { env?: NodeJS.ProcessEnv; execPath?: string; isPackaged?: boolean; platform?: string } = {}
   ): Promise<string | null> =>
     runningAppImage({

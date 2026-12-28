@@ -7,7 +7,7 @@ export const INSTALL_MARGIN = 32_000_000
 /** The parts of `node:fs` that tell where a file is and how much room there is. */
 export interface DiskPort {
   stat(p: string): { dev: number; size: number }
-  statfs(p: string): { bavail: number; bsize: number; blocks: number }
+  statfs(p: string): { bavail: number; bsize: number; frsize?: number; blocks: number }
 }
 
 const realDisk: DiskPort = { stat: (p) => statSync(p), statfs: (p) => statfsSync(p) }
@@ -27,10 +27,11 @@ export function installProblem(
   try {
     const update = disk.stat(o.file)
     if (update.dev === disk.stat(folder).dev) return null
-    const { bavail, bsize, blocks } = disk.statfs(folder)
+    const { bavail, bsize, frsize, blocks } = disk.statfs(folder)
     // Some network file systems don't say.
     if (!blocks) return null
-    const missing = update.size + INSTALL_MARGIN - bavail * bsize
+    // Free space is counted in fragments, which can be smaller than blocks.
+    const missing = update.size + INSTALL_MARGIN - bavail * (frsize ?? bsize)
     if (missing <= 0) return null
     const size = `${Math.ceil(missing / 1_000_000)} MB`
     return `There isn't enough space in ${folder} to install the update. Free up ${size} and try again.`
