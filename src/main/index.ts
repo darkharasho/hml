@@ -23,6 +23,7 @@ import { registerUpdates } from './updateIpc'
 import { createServices, type ServiceDeps, type Services } from './services'
 import { findCliArgs, runCli, type CliPort, type CliResult } from './cli/commands'
 import { cliEndpoint, sendCliRequest, startCliServer } from './cli/transport'
+import { startAllDetached } from './cli/startDetached'
 import { launchesAfterCli, lockData, type TurnedAway } from './cli/turnedAway'
 import { writeEntry } from './entryFile'
 import type { HmlEvent, NxTarget } from '../shared/types'
@@ -262,27 +263,16 @@ function serviceEmit(e: HmlEvent): void {
   }
 }
 
-/** Starts a program that outlives this one. Resolves once it runs, or was found not to. */
-function startDetached([program, ...args]: string[]): Promise<void> {
-  return new Promise((done) => {
-    // Without this process's output, whose reader would wait until HML closes.
-    const child = spawn(program, args, { detached: true, stdio: 'ignore' })
-    child.once('spawn', done)
-    child.once('error', (e) => {
-      console.warn(`hml: HML could not be opened: ${e.message}`)
-      done()
-    })
-    child.unref()
-  })
-}
-
 /** Prints a CLI result and exits once the output is flushed, after starting `launches`. */
 function finishCli(r: CliResult, launches: () => string[][] = () => []): void {
   const exit = async (): Promise<void> => {
-    const commands = launches()
-    if (commands.length) app.releaseSingleInstanceLock()
-    await Promise.all(commands.map(startDetached))
-    app.exit(r.code)
+    try {
+      const commands = launches()
+      if (commands.length) app.releaseSingleInstanceLock()
+      await startAllDetached(commands)
+    } finally {
+      app.exit(r.code)
+    }
   }
   process.stderr.write(r.stderr, () => process.stdout.write(r.stdout, () => void exit()))
 }
