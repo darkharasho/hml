@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { UpdateState } from '../../src/shared/ipc'
-import { followUpdateState } from '../../src/renderer/src/useUpdateState'
+import { followUpdateState, restartToUpdate } from '../../src/renderer/src/useUpdateState'
 
 function bridge(): {
   onState(cb: (s: UpdateState) => void): () => void
@@ -42,6 +42,19 @@ function bridge(): {
   }
   return b
 }
+
+describe('restartToUpdate', () => {
+  test('tells why HML did not restart', async () => {
+    const told: string[] = []
+    let state: UpdateState = { status: 'error', message: 'No space', ready: '1.1.0' }
+    const b = { restart: async () => undefined, getState: async () => state }
+    await restartToUpdate(b, (m) => told.push(m))
+    expect(told).toEqual(['No space'])
+    state = { status: 'downloaded', version: '1.1.0' }
+    await restartToUpdate(b, (m) => told.push(m))
+    expect(told).toEqual(['No space'])
+  })
+})
 
 describe('followUpdateState', () => {
   test('takes the current state when nothing was pushed', async () => {

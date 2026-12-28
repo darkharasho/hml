@@ -29,9 +29,23 @@ describe('updatePill', () => {
       version: '1.1.0'
     })
   })
+
+  test('still offers it after there was no room to install it', () => {
+    expect(updatePill({ status: 'error', message: 'No space', ready: '1.1.0' })).toEqual({
+      kind: 'restart',
+      label: 'Restart to update',
+      version: '1.1.0'
+    })
+  })
 })
 
 describe('updateStatusText', () => {
+  test('always says why a downloaded update was not installed', () => {
+    const state = { status: 'error', message: 'No space', ready: '1.1.0' } as const
+    expect(updateStatusText(state, false, null)).toBe('No space')
+    expect(updateStatusText(state, true, { ok: true })).toBe('No space')
+  })
+
   test('nothing before the user asks, unless an update is under way', () => {
     expect(updateStatusText({ status: 'idle' }, false, null)).toBeNull()
     expect(updateStatusText({ status: 'none' }, false, null)).toBeNull()

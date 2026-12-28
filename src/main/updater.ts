@@ -33,6 +33,8 @@ export interface UpdaterDeps {
   load(): Promise<AutoUpdaterLike>
   /** Gets every new state (main forwards it to the renderer). */
   onState(state: UpdateState): void
+  /** Why the downloaded update `file` can't be installed now, or null. Must be synchronous. */
+  installProblem(file: string): string | null
   setInterval?: (fn: () => void, ms: number) => unknown
   warn?: (message: string) => void
 }
@@ -40,6 +42,8 @@ export interface UpdaterDeps {
 export interface Updater extends UpdateApi {
   /** The launch check plus the 6-hourly one; does nothing in a dev build or when called again. */
   start(): Promise<void>
+  /** To be called when HML is about to quit, before electron-updater installs what it has. */
+  beforeQuit(): void
 }
 
 /** electron-updater errors can carry response headers on later lines; the first says what failed. */
@@ -54,6 +58,9 @@ export function createUpdater(deps: UpdaterDeps): Updater {
   let state: UpdateState = { status: 'idle' }
   let loading: Promise<AutoUpdaterLike> | null = null
   let started = false
+  /** Set once electron-updater is loaded. */
+  let updater: AutoUpdaterLike | null = null
+  let downloadedFile: string | null = null
 
   const set = (next: UpdateState): void => {
     state = next
@@ -79,10 +86,12 @@ export function createUpdater(deps: UpdaterDeps): Updater {
           percent: p.percent
         })
       )
-      u.on('update-downloaded', (info: { version: string }) =>
+      u.on('update-downloaded', (info: { version: string; downloadedFile?: string }) => {
+        downloadedFile = info.downloadedFile ?? null
         set({ status: 'downloaded', version: info.version })
-      )
+      })
       u.on('error', (e: unknown) => set({ status: 'error', message: firstLine(e) }))
+      updater = u
       return u
     })
     // A failed load can be retried by the next check.
@@ -110,6 +119,8 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     }
   }
 
+  const problem = (): string | null => downloadedFile && deps.installProblem(downloadedFile)
+
   function background(): void {
     if (busy()) return
     void check().then((r) => {
@@ -127,8 +138,25 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     },
     check,
     async restart() {
-      if (state.status !== 'downloaded') return
-      ;(await ensure()).quitAndInstall()
+      const ready =
+        state.status === 'downloaded'
+          ? state.version
+          : state.status === 'error'
+            ? state.ready
+            : undefined
+      if (ready === undefined) return
+      const u = await ensure()
+      const message = problem()
+      if (message) return set({ status: 'error', message, ready })
+      u.quitAndInstall()
+    },
+    beforeQuit() {
+      if (!updater) return
+      const message = problem()
+      // electron-updater looks at this once more when the app quits. It must be on until then: it
+      // prepares for the install when the download ends.
+      updater.autoInstallOnAppQuit = message === null
+      if (message) warn(`HML update not installed: ${message}`)
     },
     async getState() {
       return state

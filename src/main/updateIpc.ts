@@ -1,6 +1,7 @@
 import { app, ipcMain, type BrowserWindow } from 'electron'
 import { UPDATE_METHODS, UPDATE_STATE_EVENT, updateChannel } from '../shared/ipc'
 import { createUpdater, type AutoUpdaterLike, type Updater } from './updater'
+import { installProblem } from './updateSpace'
 import { isMainFrameRequest } from './windowFrame'
 
 /** Creates HML's updater, answers its channels and forwards its state to the window. */
@@ -23,8 +24,11 @@ export function registerUpdates(getWindow: () => BrowserWindow | null): Updater 
       } catch {
         // A closing window must not break the updater.
       }
-    }
+    },
+    installProblem: (file) =>
+      installProblem({ platform: process.platform, appImage: process.env['APPIMAGE'], file })
   })
+  app.on('will-quit', () => updater.beforeQuit())
   for (const m of UPDATE_METHODS) {
     ipcMain.handle(updateChannel(m), (e) => {
       if (!isMainFrameRequest(e)) throw new Error('Updates are only for the HML page.')

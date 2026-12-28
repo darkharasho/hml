@@ -47,20 +47,23 @@ function setup(isPackaged = true): {
   states: UpdateState[]
   load: Mock<() => Promise<AutoUpdaterLike>>
   warn: Mock<(m: string) => void>
+  installProblem: Mock<(file: string) => string | null>
   updater: Updater
 } {
   const u = fakeUpdater()
   const states: UpdateState[] = []
   const load = vi.fn<() => Promise<AutoUpdaterLike>>(async () => u)
   const warn = vi.fn<(m: string) => void>()
+  const installProblem = vi.fn<(file: string) => string | null>(() => null)
   const updater = createUpdater({
     isPackaged,
     version: '1.0.0',
     load,
     onState: (s) => states.push(s),
+    installProblem,
     warn
   })
-  return { u, states, load, warn, updater }
+  return { u, states, load, warn, installProblem, updater }
 }
 
 describe('dev build', () => {
@@ -177,6 +180,64 @@ describe('packaged build', () => {
   })
 })
 
+describe('an update that would not fit', () => {
+  const downloaded = { version: '1.1.0', downloadedFile: '/cache/hml-1.1.0.AppImage' }
+  const problem = "There isn't enough space in /apps to install the update."
+
+  test('a restart says so instead of quitting, and works once there is room', async () => {
+    const { updater, u, installProblem } = setup()
+    await updater.check()
+    u.emit('update-downloaded', downloaded)
+    installProblem.mockReturnValue(problem)
+    await updater.restart()
+    expect(installProblem).toHaveBeenCalledWith('/cache/hml-1.1.0.AppImage')
+    expect(u.installs).toBe(0)
+    const blocked = { status: 'error', message: problem, ready: '1.1.0' }
+    expect(await updater.getState()).toEqual(blocked)
+    await updater.restart()
+    expect(await updater.getState()).toEqual(blocked)
+    installProblem.mockReturnValue(null)
+    await updater.restart()
+    expect(u.installs).toBe(1)
+    expect(u.checks).toBe(1)
+  })
+
+  test('a newer update can still be found meanwhile', async () => {
+    const { updater, u, installProblem } = setup()
+    await updater.check()
+    u.emit('update-downloaded', downloaded)
+    installProblem.mockReturnValue(problem)
+    await updater.restart()
+    expect(await updater.check()).toEqual({ ok: true })
+    expect(u.checks).toBe(2)
+  })
+
+  test('quitting skips the install, as long as it would not fit', async () => {
+    const { updater, u, installProblem, warn } = setup()
+    await updater.check()
+    u.emit('update-downloaded', downloaded)
+    // electron-updater installs on quit only if this is on when the download ends.
+    expect(u.autoInstallOnAppQuit).toBe(true)
+    installProblem.mockReturnValue(problem)
+    updater.beforeQuit()
+    expect(u.autoInstallOnAppQuit).toBe(false)
+    expect(warn).toHaveBeenCalledWith(`HML update not installed: ${problem}`)
+    // The quit may have been cancelled.
+    installProblem.mockReturnValue(null)
+    updater.beforeQuit()
+    expect(u.autoInstallOnAppQuit).toBe(true)
+  })
+
+  test('quitting without a downloaded update looks at nothing', async () => {
+    const { updater, u, installProblem } = setup()
+    updater.beforeQuit()
+    await updater.check()
+    updater.beforeQuit()
+    expect(installProblem).not.toHaveBeenCalled()
+    expect(u.autoInstallOnAppQuit).toBe(true)
+  })
+})
+
 describe('scheduling', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
@@ -203,6 +264,7 @@ describe('scheduling', () => {
       version: '1.0.0',
       load: async () => u,
       onState: () => undefined,
+      installProblem: () => null,
       setInterval: (fn, ms) => {
         intervals.push(ms)
         return setInterval(fn, ms)

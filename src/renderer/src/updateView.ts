@@ -5,7 +5,7 @@ export type UpdatePill =
 
 /**
  * What the titlebar shows for HML's own update: nothing while idle, checking, up to date or after
- * an error (errors only show for a manual check in Settings).
+ * a failed check or download (those only show for a manual check in Settings).
  */
 export function updatePill(state: UpdateState): UpdatePill | null {
   if (state.status === 'downloading') {
@@ -17,11 +17,15 @@ export function updatePill(state: UpdateState): UpdatePill | null {
   if (state.status === 'downloaded') {
     return { kind: 'restart', label: 'Restart to update', version: state.version }
   }
+  if (state.status === 'error' && state.ready !== undefined) {
+    return { kind: 'restart', label: 'Restart to update', version: state.ready }
+  }
   return null
 }
 
 /**
- * The line next to Settings' "Check for updates". A download in progress or ready always shows;
+ * The line next to Settings' "Check for updates". A download in progress, ready or not installed
+ * always shows;
  * the rest only once the user has asked (`asked`), with `result` being what their check answered.
  */
 export function updateStatusText(
@@ -35,6 +39,7 @@ export function updateStatusText(
     const pct = state.percent === null ? '' : ` (${Math.round(state.percent)}%)`
     return state.version ? `Downloading v${state.version}${pct}…` : `Downloading the update${pct}…`
   }
+  if (state.status === 'error' && state.ready !== undefined) return state.message
   if (!asked) return null
   if (result && !result.ok) return result.error
   if (!result) return 'Checking…'

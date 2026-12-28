@@ -6,9 +6,9 @@ import { api, errorMessage } from '../api'
 import { CLI_AGENT_INSTRUCTIONS } from '../cliAgentText'
 import { NX_API_KEY_PAGE } from '../nxView'
 import { useStore } from '../store'
-import { updateStatusText } from '../updateView'
+import { updatePill, updateStatusText } from '../updateView'
 import { Button, Modal, Spinner, Toggle } from './ui'
-import { useUpdateState } from '../useUpdateState'
+import { restartToUpdate, useUpdateState } from '../useUpdateState'
 
 export function SettingsDialog(): React.JSX.Element | null {
   const open = useStore((s) => s.settingsOpen)
@@ -504,6 +504,7 @@ function CliSection(): React.JSX.Element {
 
 function UpdateSection(): React.JSX.Element {
   const state = useUpdateState()
+  const toast = useStore((s) => s.toast)
   const [version, setVersion] = useState<string | null>(null)
   const [asked, setAsked] = useState(false)
   const [result, setResult] = useState<UpdateCheckResult | null>(null)
@@ -539,8 +540,11 @@ function UpdateSection(): React.JSX.Element {
           {status ?? 'Updates download in the background and install when HML restarts.'}
         </p>
       </div>
-      {state.status === 'downloaded' ? (
-        <Button variant="primary" onClick={() => void window.hmlUpdate.restart()}>
+      {updatePill(state)?.kind === 'restart' ? (
+        <Button
+          variant="primary"
+          onClick={() => void restartToUpdate(window.hmlUpdate, (m) => toast('error', m))}
+        >
           Restart to update
         </Button>
       ) : (

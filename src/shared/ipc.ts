@@ -464,7 +464,8 @@ export type UpdateState =
   | { status: 'none' }
   | { status: 'downloading'; version: string; percent: number | null }
   | { status: 'downloaded'; version: string }
-  | { status: 'error'; message: string }
+  /** `ready`: the version of a downloaded update that a restart can still install. */
+  | { status: 'error'; message: string; ready?: string }
 
 export type UpdateCheckResult = { ok: true } | { ok: false; error: string }
 
@@ -475,7 +476,10 @@ export interface UpdateApi {
   getState(): Promise<UpdateState>
   /** A manual check; in a dev build it answers without checking. */
   check(): Promise<UpdateCheckResult>
-  /** Quits and installs a downloaded update; does nothing before one is downloaded. */
+  /**
+   * Quits and installs a downloaded update; does nothing before one is downloaded. An update that
+   * can't be installed now gives the error state instead.
+   */
   restart(): Promise<void>
 }
 

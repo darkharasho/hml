@@ -32,6 +32,16 @@ export function followUpdateState(
   }
 }
 
+/** "Restart to update". Returns only if HML doesn't quit, and tells the user why through `report`. */
+export async function restartToUpdate(
+  bridge: Pick<UpdateApi, 'getState' | 'restart'>,
+  report: (message: string) => void
+): Promise<void> {
+  await bridge.restart()
+  const state = await bridge.getState()
+  if (state.status === 'error') report(state.message)
+}
+
 /** HML's own update state from main, kept current. */
 export function useUpdateState(): UpdateState {
   const [state, setState] = useState<UpdateState>({ status: 'idle' })
