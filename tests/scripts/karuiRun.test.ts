@@ -55,8 +55,10 @@ interface Step {
   run?: string
   env?: Record<string, string>
   with?: Record<string, unknown>
+  'timeout-minutes'?: number
 }
 interface Job {
+  'timeout-minutes'?: number
   steps: Step[]
 }
 
@@ -79,18 +81,39 @@ describe('karui-test-build.yml', () => {
     for (const job of Object.values(jobs)) expect(job.permissions).toBeUndefined()
   })
 
+  const at = (text: RegExp): number => {
+    const found = jobs.windows.steps.flatMap((step, i) =>
+      text.test(JSON.stringify(step)) ? [i] : []
+    )
+    expect(found).toHaveLength(1)
+    return found[0]
+  }
+
   it('gives the signing secrets to the step that signs and no other', () => {
-    const signing = steps.filter((step) => JSON.stringify(step).includes('secrets.'))
-    expect(signing.map(({ run }) => /release-cli\.mjs.* --sign/s.test(run ?? ''))).toEqual([true])
+    const signing = jobs.windows.steps[at(/release-cli\.mjs.* --sign /)]
+    expect(steps.filter((step) => JSON.stringify(step).includes('secrets.'))).toEqual([signing])
     expect(text.match(/secrets\.[A-Z]/g)).toHaveLength(3)
-    expect(jobs.signed.steps).toContain(signing[0])
   })
 
-  it('hides the name before anything else runs', () => {
-    for (const { steps } of [jobs.signed, jobs.chain]) {
-      expect(steps[0].uses).toMatch(/^actions\/checkout@/)
-      expect(steps[1].run).toMatch(/scripts\/publisherName\.mjs mask$/)
-    }
+  it('hides the name first, and has nothing of the chain before the signatures are checked', () => {
+    expect(jobs.windows.steps[0].uses).toMatch(/^actions\/checkout@/)
+    expect(jobs.windows.steps[1].run).toBe('node scripts/publisherName.mjs mask')
+    const order = [
+      at(/release-cli\.mjs/),
+      at(/verifySignatures\.mjs/),
+      at(/\.IdentityService/),
+      at(/"repository":"darkharasho\/karui"/),
+      at(/"working-directory":"karui","run":"npm ci"/),
+      at(/update-chain\/windows\.mjs/)
+    ]
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    expect(at(/KARUI_DISPOSABLE_WINDOWS/)).toBe(order.at(-1))
+  })
+
+  it('leaves time for the steps after the chain', () => {
+    const limits = jobs.windows.steps.map((step) => step['timeout-minutes'] ?? 0)
+    expect(limits.reduce((sum, minutes) => sum + minutes)).toBeLessThanOrEqual(160)
+    expect(jobs.windows['timeout-minutes']).toBe(180)
   })
 
   it('pins its actions, keeps no token, and puts no expression in a script', () => {
@@ -103,11 +126,13 @@ describe('karui-test-build.yml', () => {
     }
   })
 
-  it('uploads pictures and nothing else', () => {
+  it('uploads pictures and nothing else, and leaves nothing in a cache', () => {
     const uploads = steps.filter(({ uses }) => uses?.startsWith('actions/upload-artifact@'))
     expect(uploads.map((step) => step.with?.path)).toEqual([
       'karui/target/update-chain/pictures/*.png'
     ])
+    expect(steps.filter(({ uses }) => uses?.startsWith('actions/cache'))).toEqual([])
+    expect(steps.filter((step) => step.with?.cache)).toEqual([])
     expect(text).toContain(`-n ${ARTIFACT} `)
   })
 })

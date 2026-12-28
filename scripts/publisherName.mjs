@@ -21,16 +21,34 @@ export function maskCommand(name) {
   return `::add-mask::${name.replaceAll('%', '%25')}`
 }
 
-/** Whether `name` is in `bytes`, in any case, as UTF-8 or in Windows' UTF-16. */
+/** How far from each other the parts of a name still are the name: "Last, First", or with initials. */
+const NEAR = 40
+
+/**
+ * Whether `name` is in `bytes`, in any case, as UTF-8 or in Windows' UTF-16: as it is, over several
+ * lines, or with its parts near each other in another order.
+ */
 export function hasName(bytes, name) {
-  const wanted = name.toLowerCase()
+  const plain = (text) => text.toLowerCase().replace(/\s+/g, ' ')
+  const wanted = plain(name).trim()
+  const [first, ...others] = wanted.split(' ').map((part) => {
+    const escaped = part.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')
+    return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'gu')
+  })
   // UTF-16 can start at an odd byte, as when a program appends it to a log.
   const texts = [
     bytes.toString('utf8'),
     bytes.toString('utf16le'),
     bytes.subarray(1).toString('utf16le')
-  ]
-  return texts.some((text) => text.toLowerCase().includes(wanted))
+  ].map(plain)
+  return texts.some(
+    (text) =>
+      text.includes(wanted) ||
+      [...text.matchAll(first)].some(({ 0: { length }, index }) => {
+        const around = text.slice(Math.max(0, index - NEAR), index + length + NEAR)
+        return others.every((part) => around.search(part) !== -1)
+      })
+  )
 }
 
 // `node scripts/publisherName.mjs mask`: hides the name in the rest of a workflow job.

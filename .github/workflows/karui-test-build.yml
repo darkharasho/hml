@@ -2,9 +2,10 @@
 # is thrown away. It releases nothing. KarUI comes from the CI run pinned in karui.json; without a
 # pin nothing is built (docs/RELEASING.md).
 #
-# The logs, artifacts and summaries are public. The packages are not uploaded, and the name on the
-# certificate must not show: every job hides it first, and what a step says that could have it in it
-# goes to a file, which is shown only if it doesn't.
+# The logs, artifacts and summaries are public, and a pull request from anybody can read what a run
+# leaves in the Actions cache. So the signed packages never leave the machine that makes them: they
+# are in no artifact and no cache. The name on the certificate must not show: it is hidden first, and
+# what a step says that could have it in it goes to a file, which is shown only if it doesn't.
 name: KarUI test build
 
 on:
@@ -43,31 +44,37 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/karuiRun.mjs >> "$GITHUB_OUTPUT"
 
-  # The only job with the signing secrets, and in it only the step that signs. As in release.yml,
-  # what runs here is pinned.
-  signed:
+  # Signs the packages, then installs, updates and removes HML with them: KarUI's
+  # scripts/update-chain/windows.mjs. One job, so that the packages stay here; to run the chain again
+  # is to sign again. Only the step that signs is given the signing secrets, and nothing of the chain
+  # is here until the signatures are checked. As in release.yml, what runs before that is pinned.
+  windows:
     needs: [pin]
     if: needs.pin.outputs.commit != ''
     runs-on: windows-latest
-    timeout-minutes: 60
-    outputs:
-      # The chain can be run again alone, so it is told what this attempt saved.
-      packages: signed-${{ github.run_id }}-${{ github.run_attempt }}
+    # More than its steps' limits together, so that the last ones still run.
+    timeout-minutes: 180
     defaults:
       run:
         shell: bash
+        working-directory: hml
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          # The chain clones it.
+          fetch-depth: 0
+          path: hml
       - name: Hide the publisher's name
         run: node scripts/publisherName.mjs mask
+      # release.yml's.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22.24.0
       # Any repository's token may download a public one's artifacts. Its sha256 is checked before
       # anything in it is unpacked.
       - name: Get the KarUI build
+        timeout-minutes: 10
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ needs.pin.outputs.run }}
@@ -75,11 +82,14 @@ jobs:
           gh run download "$RUN" -R darkharasho/karui -n karui-archive-win -D "$RUNNER_TEMP/archive"
           node scripts/fetch-karui.mjs --platform win --out "$RUNNER_TEMP/karui" \
             --archive "$RUNNER_TEMP/archive/$(ls "$RUNNER_TEMP/archive")"
-      - run: npm ci
+      - name: Install HML's dependencies
+        timeout-minutes: 10
+        run: npm ci
       # Installed copies only update to a higher version, and this can't be taken for a release's.
       - name: Give the packages a test version
         run: npm version 1.90.0 --no-git-tag-version --ignore-scripts
       - name: Build and sign every channel's package
+        timeout-minutes: 30
         env:
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
@@ -94,72 +104,41 @@ jobs:
         if: always()
         run: if [ -f "$RUNNER_TEMP/build.txt" ]; then node scripts/publisherName.mjs show "$RUNNER_TEMP/build.txt"; fi
       - name: Verify the installers and the programs in them are signed
+        timeout-minutes: 5
         run: node scripts/verifySignatures.mjs "$RUNNER_TEMP/signed" "$RUNNER_TEMP/karui" > "$RUNNER_TEMP/signatures.txt" 2>&1
       - name: Show the signatures' status
         if: always()
         run: if [ -f "$RUNNER_TEMP/signatures.txt" ]; then node scripts/publisherName.mjs show "$RUNNER_TEMP/signatures.txt"; fi
-      # For the next job. Unlike an artifact, nobody can download a cache.
-      - name: Keep the signed KarUI package for the update chain
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: ${{ runner.temp }}/signed/karui
-          key: signed-${{ github.run_id }}-${{ github.run_attempt }}
 
-  # Installs, updates and removes HML: KarUI's scripts/update-chain/windows.mjs. It runs apps and
-  # test code, so it has no secrets.
-  chain:
-    needs: [pin, signed]
-    runs-on: windows-latest
-    timeout-minutes: 110
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          path: hml
-      - name: Hide the publisher's name
-        run: node hml/scripts/publisherName.mjs mask
+      # Microsoft's signing library keeps its login in memory. This is where its login library would
+      # keep one on disk, if a later version did.
+      - name: Remove any login that signing left
+        run: rm -rf "$LOCALAPPDATA/.IdentityService"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           repository: darkharasho/karui
           ref: ${{ needs.pin.outputs.commit }}
           path: karui
+      # The one KarUI's own CI tests the chain with.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.22.3
-      - name: Get the KarUI build
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN: ${{ needs.pin.outputs.run }}
-        run: |
-          gh run download "$RUN" -R darkharasho/karui -n karui-archive-win -D "$RUNNER_TEMP/archive"
-          node hml/scripts/fetch-karui.mjs --platform win --out "$RUNNER_TEMP/karui" \
-            --archive "$RUNNER_TEMP/archive/$(ls "$RUNNER_TEMP/archive")"
-      - name: Install dependencies
-        run: |
-          (cd hml && npm ci)
-          (cd karui && npm ci)
-      - name: Get the signed KarUI package
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: ${{ runner.temp }}/signed/karui
-          key: ${{ needs.signed.outputs.packages }}
-          fail-on-cache-miss: true
-      # Its limit is shorter than the job's, so that the steps after it still run.
+      - name: Install the update chain's dependencies
+        timeout-minutes: 10
+        working-directory: karui
+        run: npm ci
       - name: Run the update chain
         timeout-minutes: 90
+        working-directory: karui
         env:
           KARUI_DISPOSABLE_WINDOWS: '1'
         run: |
-          node karui/scripts/update-chain/windows.mjs --hml hml --host "$RUNNER_TEMP/karui/host" \
+          node scripts/update-chain/windows.mjs --hml ../hml --host "$RUNNER_TEMP/karui/host" \
             --signed "$RUNNER_TEMP/signed/karui" > "$RUNNER_TEMP/chain.txt" 2>&1
       - name: Show what the chain said, unless it has the publisher's name in it
         if: always()
-        run: if [ -f "$RUNNER_TEMP/chain.txt" ]; then node hml/scripts/publisherName.mjs show "$RUNNER_TEMP/chain.txt"; fi
+        run: if [ -f "$RUNNER_TEMP/chain.txt" ]; then node scripts/publisherName.mjs show "$RUNNER_TEMP/chain.txt"; fi
       - name: Upload the pictures of the screen
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

@@ -52,6 +52,39 @@ describe('publisherName', () => {
   })
 })
 
+describe('hasName', () => {
+  const has = (text: string): boolean => hasName(Buffer.from(text), NAME)
+
+  it('finds a name over several lines', () => {
+    for (const text of ['O=Søme\r\n    Pérson, C=XX', 'Søme\tPérson', 'søme  \n\n PÉRSON']) {
+      expect(has(text), text).toBe(true)
+    }
+    expect(hasName(Buffer.from('Søme\r\nPérson', 'utf16le'), NAME)).toBe(true)
+  })
+
+  it('finds its parts in another order or with something between', () => {
+    for (const text of [
+      'Pérson, Søme',
+      'SN=Pérson, G=Søme',
+      'Søme Q. Pérson',
+      'some søme.pérson@x'
+    ]) {
+      expect(has(text), text).toBe(true)
+    }
+  })
+
+  it('leaves alone a part by itself, in another word or far from the others', () => {
+    for (const text of [
+      'Søme file',
+      'Pérson',
+      'Sømewhere a pérsonal file',
+      `Søme${' x'.repeat(40)} Pérson`
+    ]) {
+      expect(has(text), text).toBe(false)
+    }
+  })
+})
+
 describe('the command', () => {
   let dir: string
   beforeEach(() => {
