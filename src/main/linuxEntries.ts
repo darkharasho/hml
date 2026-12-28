@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { installShim, shimContents, shimFile, type ShimTarget } from './cli/shim'
-import { readEntry } from './entryFile'
+import { readEntry, writeEntry } from './entryFile'
 import { linuxDesktopEntry, nxmDesktopFile } from './nexus/nxm'
 
 /** True on KarUI; false on Electron. */
@@ -79,7 +79,7 @@ export async function repairLinuxEntries(
   const nxmFile = nxmDesktopFile(d.home)
   // One that fails doesn't stop the other.
   const [nxm, shim] = await Promise.allSettled([
-    repair(nxmFile, nxmProgram, () => fs.writeFile(nxmFile, linuxDesktopEntry(d.appImage))),
+    repair(nxmFile, nxmProgram, () => writeEntry(nxmFile, linuxDesktopEntry(d.appImage))),
     repair(
       shimFile(target),
       (text) => shimProgram(d.home, text),

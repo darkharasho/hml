@@ -1,11 +1,14 @@
 import { execFileSync } from 'node:child_process'
 import {
+  chmod,
   lstat,
   mkdir,
   mkdtemp,
+  open,
   readdir,
   readFile,
   readlink,
+  rename,
   rm,
   stat,
   symlink,
@@ -137,6 +140,67 @@ describe.skipIf(process.platform === 'win32')('repairLinuxEntries', () => {
     execFileSync('mkfifo', [shim])
     expect(await repair(NEW, NEW)).toEqual({ nxm: false, shim: false, asked: [] })
   })
+
+  it('rewrites the file a symlinked entry leads to and keeps the link', async () => {
+    await writeEntries(linuxDesktopEntry(OLD), shimText(OLD))
+    const dotfiles = path.join(home, 'dotfiles')
+    await mkdir(dotfiles)
+    for (const [name, file] of [
+      ['nxm', nxmFile],
+      ['hml', shim]
+    ]) {
+      await rename(file, path.join(dotfiles, name))
+      await symlink(path.join(dotfiles, name), file)
+    }
+    expect(await repair(NEW, NEW)).toMatchObject({ nxm: true, shim: true })
+    expect(await readlink(nxmFile)).toBe(path.join(dotfiles, 'nxm'))
+    expect(await readlink(shim)).toBe(path.join(dotfiles, 'hml'))
+    expect(await entries()).toEqual([linuxDesktopEntry(NEW), shimText(NEW)])
+    expect((await readdir(dotfiles)).sort()).toEqual(['hml', 'nxm'])
+  })
+
+  it('replaces an entry in one step, so that a crash leaves the old one or the new one', async () => {
+    await writeEntries(linuxDesktopEntry(OLD), shimText(OLD))
+    await chmod(nxmFile, 0o600)
+    const before = await stat(nxmFile)
+    // Whoever has the old file open still reads all of it.
+    const reader = await open(nxmFile)
+    try {
+      expect(await repair(NEW, NEW)).toMatchObject({ nxm: true, shim: true })
+      expect(await reader.readFile('utf8')).toBe(linuxDesktopEntry(OLD))
+    } finally {
+      await reader.close()
+    }
+    const after = await stat(nxmFile)
+    expect(after.ino).not.toBe(before.ino)
+    expect(after.mode & 0o777).toBe(0o600)
+    expect(await readdir(path.dirname(nxmFile))).toEqual([path.basename(nxmFile)])
+    expect(await readdir(path.dirname(shim))).toEqual(['hml'])
+  })
+
+  // Root writes anywhere.
+  it.skipIf(process.getuid?.() === 0)(
+    'reports read-only entries, and entries in read-only folders, and leaves them whole',
+    async () => {
+      const before = [linuxDesktopEntry(OLD), shimText(OLD)] as const
+      await writeEntries(...before)
+      await chmod(nxmFile, 0o444)
+      await chmod(shim, 0o555)
+      await expect(repair(NEW, NEW)).rejects.toThrow('EACCES')
+      expect(await entries()).toEqual(before)
+
+      await chmod(nxmFile, 0o644)
+      await chmod(shim, 0o755)
+      const folders = [path.dirname(nxmFile), path.dirname(shim)]
+      for (const dir of folders) await chmod(dir, 0o555)
+      try {
+        await expect(repair(NEW, NEW)).rejects.toThrow('EACCES')
+        expect(await entries()).toEqual(before)
+      } finally {
+        for (const dir of folders) await chmod(dir, 0o755)
+      }
+    }
+  )
 
   it.each([
     '/home/me/My Apps/hml.AppImage',

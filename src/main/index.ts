@@ -9,7 +9,7 @@ import {
   safeStorage
 } from 'electron'
 import { execFile, spawn } from 'node:child_process'
-import { mkdir, readdir, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, stat } from 'node:fs/promises'
 import { homedir, release as osRelease, type as osType } from 'node:os'
 import { dirname, join } from 'path'
 import { pathToFileURL } from 'node:url'
@@ -22,6 +22,7 @@ import { registerUpdates } from './updateIpc'
 import { createServices, type ServiceDeps, type Services } from './services'
 import { findCliArgs, runCli, type CliPort, type CliResult } from './cli/commands'
 import { cliEndpoint, sendCliRequest, startCliServer } from './cli/transport'
+import { writeEntry } from './entryFile'
 import type { HmlEvent, NxTarget } from '../shared/types'
 import {
   findNxmArg,
@@ -90,7 +91,7 @@ const nxmHandler: HandlerPort = {
     const file = nxmDesktopFile(homedir())
     await mkdir(dirname(file), { recursive: true })
     // An AppImage's real path is APPIMAGE; execPath points into its temporary mount.
-    await writeFile(file, linuxDesktopEntry(process.env['APPIMAGE'] ?? process.execPath))
+    await writeEntry(file, linuxDesktopEntry(process.env['APPIMAGE'] ?? process.execPath))
     await execFileAsync('xdg-mime', ['default', NXM_DESKTOP, 'x-scheme-handler/nxm'])
   }
 }

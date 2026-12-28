@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtemp, readFile, rm, stat, writeFile, mkdir } from 'node:fs/promises'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { mkdir, mkdtemp, readFile, readlink, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import {
@@ -52,4 +52,35 @@ describe('shim', () => {
       expect(await shimStatus(t)).toMatchObject({ installed: false, stale: true })
     }
   )
+
+  describe.skipIf(process.platform === 'win32')('with a symlink in its place', () => {
+    let link: string
+    let t: ShimTarget
+    beforeEach(async () => {
+      const home = await mkdtemp(path.join(tmpdir(), 'hml-shim-'))
+      dirs.push(home)
+      t = { platform: 'linux', home, command: ['/opt/HML.AppImage'], pathEnv: '' }
+      link = shimFile(t)
+      await mkdir(path.dirname(link), { recursive: true })
+    })
+
+    it("refuses to install over the user's own link to the AppImage", async () => {
+      const appImage = path.join(t.home, 'hml.AppImage')
+      await writeFile(appImage, Buffer.alloc(100_000))
+      await symlink(appImage, link)
+      expect(await shimStatus(t)).toMatchObject({ installed: false, stale: true })
+      await expect(installShim(t)).rejects.toThrow(/isn't one HML wrote/)
+      expect((await stat(appImage)).size).toBe(100_000)
+      expect(await readlink(link)).toBe(appImage)
+    })
+
+    it('writes the file a link leads to, there yet or not', async () => {
+      await symlink('../hml-command', link)
+      for (let i = 0; i < 2; i++) {
+        expect(await installShim(t)).toMatchObject({ installed: true })
+        expect(await readlink(link)).toBe('../hml-command')
+        expect((await stat(link)).mode & 0o777).toBe(0o755)
+      }
+    })
+  })
 })

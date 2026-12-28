@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
-import { readEntry } from '../entryFile'
+import { readEntry, writeEntry } from '../entryFile'
 
 /** Where the `hml` command goes, and what it runs. */
 export interface ShimTarget {
@@ -63,7 +63,6 @@ export async function shimStatus(t: ShimTarget): Promise<ShimStatus> {
 export async function installShim(t: ShimTarget): Promise<ShimStatus> {
   const file = shimFile(t)
   await fs.mkdir(path.dirname(file), { recursive: true })
-  await fs.writeFile(file, shimContents(t), { mode: 0o755 })
-  if (t.platform !== 'win32') await fs.chmod(file, 0o755)
+  await writeEntry(file, shimContents(t), 0o755)
   return shimStatus(t)
 }
