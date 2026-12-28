@@ -31,7 +31,7 @@ import {
   type HandlerPort
 } from './nexus/nxm'
 import { nexusPagesFor } from './nexus/pagesWindow'
-import { repairLinuxEntries } from './linuxEntries'
+import { repairLinuxEntries, runningAppImage } from './linuxEntries'
 import { GH_CHECK_INTERVAL_MS } from './github/service'
 import { SYNC_FOLLOW_POLL_MS, SYNC_POLL_MS } from './sync/service'
 import { makePaths } from './store/paths'
@@ -327,6 +327,23 @@ const fileExists = (file: string): Promise<boolean> =>
     (e: NodeJS.ErrnoException) => e.code !== 'ENOENT'
   )
 
+/** After an update gave the AppImage a new name, HML's own entries follow it. */
+async function repairEntries(): Promise<void> {
+  try {
+    const appImage = await runningAppImage({
+      platform: process.platform,
+      isPackaged: app.isPackaged,
+      env: process.env,
+      execPath: process.execPath
+    })
+    if (appImage) await repairLinuxEntries({ home: homedir(), appImage, exists: fileExists })
+  } catch (e) {
+    console.warn(
+      `Repairing HML's desktop entries failed: ${e instanceof Error ? e.message : String(e)}`
+    )
+  }
+}
+
 // Registered at top level so a link from a second launch during startup isn't lost.
 if (hasLock) {
   app.on('second-instance', (_event, argv) => {
@@ -422,14 +439,7 @@ if (hasLock)
       optimizer.watchWindowShortcuts(window)
     })
 
-    const appImage = process.env['APPIMAGE']
-    if (process.platform === 'linux' && app.isPackaged && appImage) {
-      repairLinuxEntries({ home: homedir(), appImage, exists: fileExists }).catch((e) => {
-        console.warn(
-          `Repairing HML's desktop entries failed: ${e instanceof Error ? e.message : String(e)}`
-        )
-      })
-    }
+    void repairEntries()
 
     services = createServices(serviceDeps())
     void startCli(services)

@@ -1,10 +1,28 @@
 import { promises as fs } from 'node:fs'
+import path from 'node:path'
 import { installShim, shimContents, shimFile, type ShimTarget } from './cli/shim'
 import { linuxDesktopEntry, nxmDesktopFile } from './nexus/nxm'
 
 /** True on KarUI; false on Electron. */
 export function isKarui(versions: NodeJS.ProcessVersions): boolean {
   return versions.karui !== undefined
+}
+
+/**
+ * The AppImage this installed HML runs from, or null. Whatever an AppImage starts (a terminal, an
+ * editor) inherits its APPIMAGE and APPDIR, so they are HML's only if its program is inside APPDIR.
+ */
+export async function runningAppImage(o: {
+  platform: NodeJS.Platform
+  isPackaged: boolean
+  env: NodeJS.ProcessEnv
+  execPath: string
+}): Promise<string | null> {
+  const { APPIMAGE, APPDIR } = o.env
+  if (o.platform !== 'linux' || !o.isPackaged || !APPIMAGE || !APPDIR) return null
+  const real = (p: string): Promise<string | null> => fs.realpath(p).catch(() => null)
+  const [dir, program] = await Promise.all([real(APPDIR), real(o.execPath)])
+  return dir && program?.startsWith(dir + path.sep) ? APPIMAGE : null
 }
 
 export interface LinuxEntryDeps {

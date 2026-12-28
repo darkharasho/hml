@@ -1,9 +1,9 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { shimContents, type ShimTarget } from '../../src/main/cli/shim'
-import { isKarui, repairLinuxEntries } from '../../src/main/linuxEntries'
+import { isKarui, repairLinuxEntries, runningAppImage } from '../../src/main/linuxEntries'
 import { linuxDesktopEntry } from '../../src/main/nexus/nxm'
 
 const OLD = '/home/me/AppImages/hml-1.12.3.AppImage'
@@ -119,6 +119,61 @@ describe.skipIf(process.platform === 'win32')('repairLinuxEntries', () => {
     // And the other way: HML now runs from the odd path.
     expect(await repair(odd, odd)).toMatchObject({ nxm: true, shim: true })
     expect(await entries()).toEqual([linuxDesktopEntry(odd), shimText(odd)])
+  })
+})
+
+describe.skipIf(process.platform === 'win32')('runningAppImage', () => {
+  let mount: string
+  beforeEach(async () => {
+    mount = path.join(home, '.mount_hml')
+    for (const dir of [mount, `${mount}X`]) {
+      await mkdir(dir)
+      for (const program of ['hml', 'hml-host']) await writeFile(path.join(dir, program), '')
+    }
+  })
+
+  const ask = (
+    o: { env?: NodeJS.ProcessEnv; execPath?: string; isPackaged?: boolean; platform?: string } = {}
+  ): Promise<string | null> =>
+    runningAppImage({
+      platform: (o.platform ?? 'linux') as NodeJS.Platform,
+      isPackaged: o.isPackaged ?? true,
+      env: o.env ?? { APPIMAGE: NEW, APPDIR: mount },
+      execPath: o.execPath ?? path.join(mount, 'hml')
+    })
+
+  it.each(['hml', 'hml-host'])('is $APPIMAGE when %s runs inside $APPDIR', async (program) => {
+    expect(await ask({ execPath: path.join(mount, program) })).toBe(NEW)
+  })
+
+  it('compares real paths', async () => {
+    const link = path.join(home, 'link')
+    await symlink(mount, link)
+    expect(await ask({ env: { APPIMAGE: NEW, APPDIR: `${link}/` } })).toBe(NEW)
+    expect(await ask({ execPath: path.join(link, 'hml') })).toBe(NEW)
+    // Inside by name only: the program itself is somewhere else.
+    await symlink(path.join(`${mount}X`, 'hml'), path.join(mount, 'elsewhere'))
+    expect(await ask({ execPath: path.join(mount, 'elsewhere') })).toBeNull()
+  })
+
+  it("is null when $APPIMAGE and $APPDIR are another app's", async () => {
+    expect(await ask({ execPath: path.join(`${mount}X`, 'hml') })).toBeNull()
+    expect(await ask({ execPath: process.execPath })).toBeNull()
+  })
+
+  it.each([
+    ['no APPDIR', { APPIMAGE: NEW }],
+    ['an empty APPDIR', { APPIMAGE: NEW, APPDIR: '' }],
+    ['an APPDIR that is gone', { APPIMAGE: NEW, APPDIR: '/nowhere/.mount_hml' }]
+  ])('is null with %s', async (_what, env) => {
+    expect(await ask({ env })).toBeNull()
+  })
+
+  it('is null without an AppImage, unpackaged or off Linux', async () => {
+    expect(await ask({ env: { APPDIR: mount } })).toBeNull()
+    expect(await ask({ env: { APPIMAGE: '', APPDIR: mount } })).toBeNull()
+    expect(await ask({ isPackaged: false })).toBeNull()
+    expect(await ask({ platform: 'win32' })).toBeNull()
   })
 })
 
