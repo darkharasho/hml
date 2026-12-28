@@ -183,9 +183,14 @@ If a job fails before the release is public, it stays a draft and nobody gets it
 Failed jobs can be run again; they replace what they uploaded to the draft.
 
 Once the release is public, its files stay as they are. The jobs that change it
-check that first (`scripts/draftRelease.mjs`), so running them again, or pushing
-the tag again, fails. On its own, the mac job builds again but uploads nothing.
-To change anything, bump the version and release again.
+check that first (`scripts/draftRelease.mjs`), so running them again, or
+force-pushing the tag, fails. On its own, the mac job builds again but uploads
+nothing.
+
+**Never delete or move the tag of a public release.** Without its tag, GitHub may
+turn the release back into a draft. The check would then pass, and a new push of
+the tag could replace files that people already have. To change anything, bump the
+version and release again.
 
 ## Release files
 
