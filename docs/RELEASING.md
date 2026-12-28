@@ -92,6 +92,23 @@ A sha256 of all zeros means that no build is pinned yet: the build jobs then fai
 at "Get the KarUI build pinned in karui.json", and nothing is published. How the
 archives are made is in KarUI's `packages/packager/README.md`.
 
+### Test builds
+
+A push to the `karui` branch runs `.github/workflows/karui-test-build.yml`, unless
+it changes only docs, tests or the site. It makes signed Windows packages of every
+channel, checks their signatures, and runs KarUI's Windows update chain on a
+runner. It publishes nothing: only pictures of the runner's screen are uploaded.
+
+It takes KarUI from a CI run instead of a release. Two values in `karui.json` pin
+it: `ciRun`, the number of the run, and `sha256.win`, the sha256 of its
+`karui-archive-win`. Both are in the run's summary. Without them the workflow
+builds nothing and says so. GitHub deletes a run's artifacts after 90 days; then
+pin a newer run.
+
+`publisherName` in `electron-builder.yml` is a person's name, and these logs are
+public. Each job hides it first (`scripts/publisherName.mjs mask`), and a file
+that has it in it is not shown and fails the job.
+
 ## Required secrets / variables (GitHub repo settings)
 
 The macOS and Windows signing secrets are **already set** on `darkharasho/hml`

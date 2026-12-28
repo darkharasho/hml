@@ -2,6 +2,8 @@
 export interface KaruiConfig {
   version: string
   sha256: { linux: string; win: string }
+  /** The KarUI CI run that karui-test-build.yml takes `sha256.win` from; 0 for none. */
+  ciRun?: number
   defaultEngine: string
   karuiChannelEngine: string
 }

@@ -178,6 +178,7 @@ describe('karui.json', () => {
         linux: expect.stringMatching(/^[0-9a-f]{64}$/),
         win: expect.stringMatching(/^[0-9a-f]{64}$/)
       },
+      ciRun: expect.any(Number),
       defaultEngine: expect.stringMatching(/^(karui|electron)$/),
       karuiChannelEngine: expect.stringMatching(/^(karui|electron)$/)
     })

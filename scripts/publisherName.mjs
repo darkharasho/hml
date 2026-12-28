@@ -1,0 +1,65 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+// The name on the Windows certificate is a person's. The updater needs it in electron-builder.yml,
+// and it may be nowhere in a workflow's log, summary or artifacts. This runs before `npm ci`, so it
+// has no packages. Nothing here says the name, except to GitHub in the command that hides it.
+
+/** `publisherName` in the text of electron-builder.yml. */
+export function publisherName(yml) {
+  const found = [...yml.matchAll(/^[ \t]+publisherName:(.*)$/gm)]
+  const name = found[0]?.[1].trim().replace(/^(['"])(.*)\1$/, '$2')
+  if (found.length !== 1 || !name || /^[[{|>&*'"]|\s#/.test(name)) {
+    throw new Error("electron-builder.yml doesn't have one publisherName that is plain text.")
+  }
+  return name
+}
+
+/** The workflow command that has GitHub show *** for `name` in the rest of the job. */
+export function maskCommand(name) {
+  return `::add-mask::${name.replaceAll('%', '%25')}`
+}
+
+/** Whether `name` is in `bytes`, in any case, as UTF-8 or in Windows' UTF-16. */
+export function hasName(bytes, name) {
+  const wanted = name.toLowerCase()
+  // UTF-16 can start at an odd byte, as when a program appends it to a log.
+  const texts = [
+    bytes.toString('utf8'),
+    bytes.toString('utf16le'),
+    bytes.subarray(1).toString('utf16le')
+  ]
+  return texts.some((text) => text.toLowerCase().includes(wanted))
+}
+
+// `node scripts/publisherName.mjs mask`: hides the name in the rest of a workflow job.
+// `node scripts/publisherName.mjs show <file>...`: prints files that have no name in them, and
+// fails for those that do, with only their names.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    const [command, ...files] = process.argv.slice(2)
+    const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
+    const name = publisherName(readFileSync(path.join(root, 'electron-builder.yml'), 'utf8'))
+    if (command === 'mask' && !files.length) {
+      // Anywhere else this would print it.
+      if (process.env.GITHUB_ACTIONS !== 'true') throw new Error('mask is for GitHub Actions.')
+      console.log(maskCommand(name))
+    } else if (command === 'show' && files.length) {
+      for (const file of files) {
+        const bytes = readFileSync(file)
+        if (hasName(bytes, name)) {
+          console.error(`::error::${path.basename(file)} has the publisher's name in it.`)
+          process.exitCode = 1
+        } else {
+          console.log(`--- ${path.basename(file)}\n${bytes.toString('utf8')}`)
+        }
+      }
+    } else {
+      throw new Error('usage: publisherName.mjs mask | show <file>...')
+    }
+  } catch (e) {
+    console.error(`::error::${e.message}`)
+    process.exitCode = 1
+  }
+}
