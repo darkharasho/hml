@@ -58,9 +58,9 @@ no AI API key is needed.
 
 The `build-mac` job imports the cert into a temporary keychain and hands
 electron-builder `CSC_KEYCHAIN`, then notarizes with the `APPLE_*` values
-(`mac.notarize: true` in `electron-builder.yml`). The cert is a Developer ID
-Application cert for MICHAEL ALLEN STEPHENS (team `YMPSC6RQ4F`), pulled from the
-1Password item `Private/Apple App Specific Password` — the same one AxiRoster uses.
+(`mac.notarize: true` in `electron-builder.yml`). It is the Developer ID
+Application certificate of the team `YMPSC6RQ4F`, pulled from the 1Password item
+`Private/Apple App Specific Password` — the same one AxiRoster uses.
 
 ### Loading the secrets from 1Password
 
