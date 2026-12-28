@@ -1,11 +1,11 @@
 import type { AppPaths } from '../store/paths'
 import { noSecureStorage } from '../../shared/messages'
-import { loadSecret, saveSecret, type SecretPort } from '../secrets'
+import { loadSecretOrNull, saveSecret, type SecretPort } from '../secrets'
 
 export type { SecretPort }
 
 export function loadToken(paths: AppPaths, secrets: SecretPort): Promise<string | null> {
-  return loadSecret(paths.ghToken, secrets)
+  return loadSecretOrNull(paths.ghToken, secrets)
 }
 
 export const NO_SECURE_STORAGE = noSecureStorage('a GitHub token')

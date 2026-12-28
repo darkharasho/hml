@@ -18,7 +18,7 @@ import { detectPackageMeta, installZip } from '../install/installer'
 import { readArchive } from '../install/archive'
 import { getProfile } from '../profiles/profiles'
 import { loadSettings } from '../store/settings'
-import { loadSecret, saveSecret } from '../secrets'
+import { loadSecretOrNull, saveSecret } from '../secrets'
 import {
   downloadFile,
   downloadLinks,
@@ -124,7 +124,7 @@ export function createNexusServices(ctx: NexusContext): Pick<
    * OAuth sign-in, refreshed first if it is about to expire. Null when signed out.
    */
   async function loadKey(): Promise<string | null> {
-    const cred = parseCredential(await loadSecret(paths.nxKey, deps.secrets))
+    const cred = parseCredential(await loadSecretOrNull(paths.nxKey, deps.secrets))
     if (!cred) return null
     if (cred.kind === 'apikey') return cred.key
     if (cred.expiresAt - NX_OAUTH_REFRESH_EARLY_MS > now()) return bearer(cred.access)

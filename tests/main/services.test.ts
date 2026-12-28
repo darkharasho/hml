@@ -29,6 +29,7 @@ import { readHmlFile } from '../../src/main/share/hmlFile'
 import { HML_METHODS } from '../../src/shared/ipc'
 import { NX_NO_KEY } from '../../src/shared/messages'
 import type { HmlEvent, TsQuery } from '../../src/shared/types'
+import { failingSecrets } from '../fixtures/failingSecrets'
 
 const hooks = vi.hoisted(() => ({
   rename: null as null | ((...a: unknown[]) => Promise<void>),
@@ -3724,6 +3725,19 @@ describe('services', () => {
         "Secure storage isn't available on this system, so HML can't save a Nexus Mods API key."
       )
       expect(calls).toEqual([])
+    })
+
+    test('storage that becomes unavailable reads as signed out and keeps the saved key', async () => {
+      await withKey()
+      const a = createServices({ ...deps, fetch: nxFetch, secrets: failingSecrets(true) })
+      expect(await a.nxStatus()).toMatchObject({
+        set: false,
+        encryptionAvailable: false,
+        user: null
+      })
+      await expect(a.nxInstall('repo', pid, 5)).rejects.toThrow(NX_NO_KEY)
+      await expect(a.nxSetKey('another-key')).rejects.toThrow("Secure storage isn't available")
+      expect(readFileSync(deps.paths.nxKey).toString()).toBe(KEY)
     })
 
     describe('OAuth sign-in', () => {

@@ -4,6 +4,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { makePaths } from '../../../src/main/store/paths'
 import { loadToken, saveToken, type SecretPort } from '../../../src/main/github/token'
+import { failingSecrets } from '../../fixtures/failingSecrets'
 
 let tmp: string
 beforeEach(async () => {
@@ -59,5 +60,15 @@ describe('token storage', () => {
       }
     }
     expect(await loadToken(paths, bad)).toBeNull()
+  })
+
+  it('keeps the saved token when storage becomes unavailable', async () => {
+    const paths = makePaths(tmp)
+    await saveToken(paths, fake(), 'x')
+    const saved = await fs.readFile(paths.ghToken)
+    const secrets = failingSecrets(true)
+    expect(await loadToken(paths, secrets)).toBeNull()
+    await expect(saveToken(paths, secrets, 'y')).rejects.toThrow("Secure storage isn't available")
+    expect(await fs.readFile(paths.ghToken)).toEqual(saved)
   })
 })

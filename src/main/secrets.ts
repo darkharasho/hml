@@ -9,13 +9,27 @@ export interface SecretPort {
   decrypt(data: Buffer): string
 }
 
-export async function loadSecret(file: string, secrets: SecretPort): Promise<string | null> {
-  if (!secrets.isAvailable()) return null
+/**
+ * What reading a stored secret found. `missing` is a secret that isn't there or can't be read;
+ * with `unavailable` it may still be fine, so its file must be kept.
+ */
+export type SecretRead =
+  { kind: 'value'; value: string } | { kind: 'missing' } | { kind: 'unavailable' }
+
+export async function loadSecret(file: string, secrets: SecretPort): Promise<SecretRead> {
+  if (!secrets.isAvailable()) return { kind: 'unavailable' }
   try {
-    return secrets.decrypt(await fs.readFile(file))
+    return { kind: 'value', value: secrets.decrypt(await fs.readFile(file)) }
   } catch {
-    return null
+    // KarUI may only learn that the wallet can't be read from the first decrypt, so ask again.
+    return { kind: secrets.isAvailable() ? 'missing' : 'unavailable' }
   }
+}
+
+/** The secret, or null when it can't be read for any reason; never proof that it is gone. */
+export async function loadSecretOrNull(file: string, secrets: SecretPort): Promise<string | null> {
+  const read = await loadSecret(file, secrets)
+  return read.kind === 'value' ? read.value : null
 }
 
 /** Stores `value` encrypted at `file`; null removes it. `what` completes the unavailable-storage message. */

@@ -12,7 +12,7 @@ import type {
 import { noSecureStorage } from '../../shared/messages'
 import { normalizeSyncCode } from '../../shared/shareCode'
 import { getProfile, listProfiles, saveProfile } from '../profiles/profiles'
-import { loadSecret, saveSecret } from '../secrets'
+import { loadSecret, saveSecret, type SecretRead } from '../secrets'
 import type { ServiceDeps } from '../services'
 import { collectHmlParts, readHmlFile, zipHmlParts } from '../share/hmlFile'
 import { followerCounts, type ApplyProgress, type SyncApplyResult } from './apply'
@@ -261,6 +261,11 @@ export function createSyncServices(ctx: SyncContext): {
     return normalized ? deps.paths.syncKey(normalized) : null
   }
 
+  const loadOwnerKey = async (code: string): Promise<SecretRead> => {
+    const file = keyFile(code)
+    return file ? loadSecret(file, deps.secrets) : { kind: 'missing' }
+  }
+
   const collect = async (
     game: string,
     profileId: string,
@@ -312,14 +317,13 @@ export function createSyncServices(ctx: SyncContext): {
         await updateOwner(game, profileId, code, (s) => withFlags(s, { pending: false }))
       return
     }
+    const key = await loadOwnerKey(code)
     // Storage that is unavailable may come back; only a key that can't be read is lost.
-    if (!deps.secrets.isAvailable()) {
+    if (key.kind === 'unavailable') {
       await updateOwner(game, profileId, code, (s) => withFlags(s, { pending: true }))
       return
     }
-    const file = keyFile(code)
-    const key = file ? await loadSecret(file, deps.secrets) : null
-    if (!key) {
+    if (key.kind === 'missing') {
       await updateOwner(game, profileId, code, (s) =>
         withFlags(s, { pending: true, orphaned: true })
       )
@@ -327,7 +331,7 @@ export function createSyncServices(ctx: SyncContext): {
     }
     let revision: number
     try {
-      revision = (await publishSync(client(), code, key, zipHmlParts(parts))).revision
+      revision = (await publishSync(client(), code, key.value, zipHmlParts(parts))).revision
     } catch (e) {
       const gone = e instanceof SyncGoneError
       await updateOwner(game, profileId, code, (s) =>
@@ -837,12 +841,12 @@ export function createSyncServices(ctx: SyncContext): {
       // No publish while the code is being ended; a stop that fails keeps the one that was due.
       const due = stateOf(label, profileId).timer !== undefined
       cancelTimer(label, profileId)
-      const file = keyFile(sync.code)
       try {
-        if (file && !deps.secrets.isAvailable()) throw new Error(noSecureStorage(WHAT))
-        const key = file ? await loadSecret(file, deps.secrets) : null
+        const key = await loadOwnerKey(sync.code)
+        // The key may still be fine: keep it and the sync until storage works again.
+        if (key.kind === 'unavailable') throw new Error(noSecureStorage(WHAT))
         // Without a key the code can't be ended on the server; it expires on its own.
-        if (key) await endSync(client(), sync.code, key)
+        if (key.kind === 'value') await endSync(client(), sync.code, key.value)
       } catch (e) {
         if (due) schedulePublish(label, profileId)
         throw e
@@ -855,6 +859,7 @@ export function createSyncServices(ctx: SyncContext): {
         await saveProfile(deps.paths, next)
         return true
       })
+      const file = keyFile(sync.code)
       if (file) await saveSecret(file, deps.secrets, null, WHAT)
       owners.delete(`${label}\0${profileId}`)
       cancelTimer(label, profileId)

@@ -16,6 +16,7 @@ import type {
   ProfileManifest,
   ProfileSync
 } from '../../../src/shared/types'
+import { failingSecrets } from '../../fixtures/failingSecrets'
 
 const CODE = 'ABCDEFGHJKMN'
 const GAME = 'repo'
@@ -118,7 +119,7 @@ const exists = async (file: string): Promise<boolean> =>
     () => false
   )
 
-function makeCtx(): SyncContext {
+function makeCtx(port: SecretPort = secrets): SyncContext {
   const boom = (): never => {
     throw new Error('not used')
   }
@@ -126,7 +127,7 @@ function makeCtx(): SyncContext {
     deps: {
       paths,
       fetch: fakeFetch,
-      secrets,
+      secrets: port,
       shareBaseUrl: 'https://share.test',
       emit: (e: HmlEvent) => events.push(e)
     } as never,
@@ -313,6 +314,30 @@ describe('publishing', () => {
     expect(requests).toEqual([])
   })
 
+  it('storage that becomes unavailable while reading the key marks pending and keeps it', async () => {
+    await makeOwner()
+    const saved = await readFile(paths.syncKey(CODE))
+    await writeConfig('[General]\nA = 5\n')
+    await createSyncServices(makeCtx(failingSecrets(true))).publishNow(GAME, ID)
+    expect(await readSync()).toMatchObject({ role: 'owner', code: CODE, pending: true })
+    expect(await readSync()).not.toHaveProperty('orphaned')
+    expect(await readFile(paths.syncKey(CODE))).toEqual(saved)
+    expect(requests).toEqual([])
+    // Once the wallet can be read again, the same key publishes.
+    await createSyncServices(makeCtx()).publishNow(GAME, ID)
+    expect(puts()).toBe(1)
+    expect(await readSync()).toMatchObject({ revision: 2 })
+    expect(await readSync()).not.toHaveProperty('pending')
+  })
+
+  it('a key that cannot be read while storage stays available marks the profile orphaned', async () => {
+    await makeOwner()
+    await writeConfig('[General]\nA = 5\n')
+    await createSyncServices(makeCtx(failingSecrets(false))).publishNow(GAME, ID)
+    expect(await readSync()).toMatchObject({ orphaned: true, pending: true })
+    expect(requests).toEqual([])
+  })
+
   it('touched ignores the deploy lock key', async () => {
     const s = await makeOwner()
     s.touched(GAME, '__deploy__')
@@ -392,6 +417,28 @@ describe('stopSync', () => {
     vi.mocked(fakeFetch).mockRejectedValueOnce(new TypeError('offline'))
     await expect(s.stopSync(GAME, ID)).rejects.toThrow()
     expect([...timers.pending.values()].map((t) => t.ms)).toEqual([SYNC_DEBOUNCE_MS])
+  })
+
+  it('storage that becomes unavailable while reading the key keeps the key and the sync', async () => {
+    await makeOwner()
+    const saved = await readFile(paths.syncKey(CODE))
+    const before = await readSync()
+    await expect(
+      createSyncServices(makeCtx(failingSecrets(true))).stopSync(GAME, ID)
+    ).rejects.toThrow(
+      "Secure storage isn't available on this system, so HML can't save sync codes."
+    )
+    expect(await readFile(paths.syncKey(CODE))).toEqual(saved)
+    expect(await readSync()).toEqual(before)
+    expect(requests).toEqual([])
+  })
+
+  it('a key that cannot be read while storage stays available still lets the sync stop', async () => {
+    await makeOwner()
+    await createSyncServices(makeCtx(failingSecrets(false))).stopSync(GAME, ID)
+    expect(await exists(paths.syncKey(CODE))).toBe(false)
+    expect(await readSync()).toBeUndefined()
+    expect(requests).toEqual([])
   })
 
   it('refuses on a follower profile', async () => {
