@@ -22,6 +22,7 @@ import { registerUpdates } from './updateIpc'
 import { createServices, type ServiceDeps, type Services } from './services'
 import { findCliArgs, runCli, type CliPort, type CliResult } from './cli/commands'
 import { cliEndpoint, sendCliRequest, startCliServer } from './cli/transport'
+import { launchesAfterCli } from './cli/turnedAway'
 import { writeEntry } from './entryFile'
 import type { HmlEvent, NxTarget } from '../shared/types'
 import {
@@ -183,13 +184,18 @@ function serviceDeps(): ServiceDeps {
       platform: process.platform,
       home: homedir(),
       localAppData: process.env['LOCALAPPDATA'],
-      // An AppImage's real path is APPIMAGE; a dev build runs electron with the app folder.
-      command: app.isPackaged
-        ? [process.env['APPIMAGE'] ?? process.execPath]
-        : [process.execPath, app.getAppPath()],
+      command: hmlCommand(),
       pathEnv: process.env['PATH'] ?? ''
     }
   }
+}
+
+/** What starts this HML. */
+function hmlCommand(): string[] {
+  // An AppImage's real path is APPIMAGE; a dev build runs electron with the app folder.
+  return app.isPackaged
+    ? [process.env['APPIMAGE'] ?? process.execPath]
+    : [process.execPath, app.getAppPath()]
 }
 
 /** The CLI's view of the services: game names from the data folder, events to the window. */
@@ -255,9 +261,19 @@ function serviceEmit(e: HmlEvent): void {
   }
 }
 
-/** Prints a CLI result and exits once the output is flushed. */
-function finishCli(r: CliResult): void {
-  const exit = (): void => app.exit(r.code)
+/** Prints a CLI result and exits once the output is flushed, after starting `launches`. */
+function finishCli(r: CliResult, launches: () => string[][] = () => []): void {
+  const exit = (): void => {
+    const commands = launches()
+    if (commands.length) app.releaseSingleInstanceLock()
+    for (const [program, ...args] of commands) {
+      // Without this process's output, whose reader would wait until HML closes.
+      const child = spawn(program, args, { detached: true, stdio: 'ignore' })
+      child.on('error', () => undefined)
+      child.unref()
+    }
+    app.exit(r.code)
+  }
   process.stderr.write(r.stderr, () => process.stdout.write(r.stdout, exit))
 }
 
@@ -268,6 +284,8 @@ function finishCli(r: CliResult): void {
 async function runCliProcess(argv: string[]): Promise<void> {
   app.dock?.hide()
   const endpoint = cliEndpoint(app.getPath('userData'), process.platform)
+  const turnedAway: string[][] = []
+  const launches = (): string[][] => launchesAfterCli(turnedAway, hmlCommand())
   try {
     const forwarded = await sendCliRequest(endpoint, argv, process.cwd())
     if (forwarded) return finishCli(forwarded)
@@ -278,6 +296,8 @@ async function runCliProcess(argv: string[]): Promise<void> {
         stderr: "hml: HML is running but isn't answering commands. Restart HML and try again.\n"
       })
     }
+    // Until the command is done, an HML that is opened hands itself over to this process.
+    app.on('second-instance', (_event, args) => turnedAway.push(args))
     await app.whenReady()
     const svc = createServices({ ...serviceDeps(), notify: undefined })
     finishCli(
@@ -285,10 +305,14 @@ async function runCliProcess(argv: string[]): Promise<void> {
         cliPort(svc, () => undefined),
         argv,
         process.cwd()
-      )
+      ),
+      launches
     )
   } catch (e) {
-    finishCli({ code: 1, stdout: '', stderr: `hml: ${e instanceof Error ? e.message : e}\n` })
+    finishCli(
+      { code: 1, stdout: '', stderr: `hml: ${e instanceof Error ? e.message : e}\n` },
+      launches
+    )
   }
 }
 
