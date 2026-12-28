@@ -9,9 +9,9 @@ import {
   safeStorage
 } from 'electron'
 import { execFile, spawn } from 'node:child_process'
-import { mkdir, readdir, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, stat, writeFile } from 'node:fs/promises'
 import { homedir, release as osRelease, type as osType } from 'node:os'
-import { join } from 'path'
+import { dirname, join } from 'path'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -23,8 +23,15 @@ import { createServices, type ServiceDeps, type Services } from './services'
 import { findCliArgs, runCli, type CliPort, type CliResult } from './cli/commands'
 import { cliEndpoint, sendCliRequest, startCliServer } from './cli/transport'
 import type { HmlEvent, NxTarget } from '../shared/types'
-import { findNxmArg, linuxDesktopEntry, type HandlerPort } from './nexus/nxm'
-import { createNexusPagesWindow } from './nexus/pagesWindow'
+import {
+  findNxmArg,
+  linuxDesktopEntry,
+  NXM_DESKTOP,
+  nxmDesktopFile,
+  type HandlerPort
+} from './nexus/nxm'
+import { nexusPagesFor } from './nexus/pagesWindow'
+import { repairLinuxEntries } from './linuxEntries'
 import { GH_CHECK_INTERVAL_MS } from './github/service'
 import { SYNC_FOLLOW_POLL_MS, SYNC_POLL_MS } from './sync/service'
 import { makePaths } from './store/paths'
@@ -50,7 +57,6 @@ function showMainWindow(): void {
   win.focus()
 }
 
-const NXM_DESKTOP = 'hml-nxm.desktop'
 const NXM_DEV_REFUSAL = 'Nexus download links can only be handled by an installed build of HML.'
 
 /** Registers HML for `nxm://` links, only when the user asks (Vortex may own them). */
@@ -81,13 +87,10 @@ const nxmHandler: HandlerPort = {
       return
     }
     if (process.platform !== 'linux') throw new Error(NXM_DEV_REFUSAL)
-    const dir = join(homedir(), '.local', 'share', 'applications')
-    await mkdir(dir, { recursive: true })
+    const file = nxmDesktopFile(homedir())
+    await mkdir(dirname(file), { recursive: true })
     // An AppImage's real path is APPIMAGE; execPath points into its temporary mount.
-    await writeFile(
-      join(dir, NXM_DESKTOP),
-      linuxDesktopEntry(process.env['APPIMAGE'] ?? process.execPath)
-    )
+    await writeFile(file, linuxDesktopEntry(process.env['APPIMAGE'] ?? process.execPath))
     await execFileAsync('xdg-mime', ['default', NXM_DESKTOP, 'x-scheme-handler/nxm'])
   }
 }
@@ -306,7 +309,7 @@ function drainNxm(): void {
 }
 
 /** Free accounts' Nexus downloads; the links its pages make are handled like the OS's. */
-const nexusPages = createNexusPagesWindow({
+const nexusPages = nexusPagesFor(process.versions, {
   parent: () => mainWindowRef,
   ...(process.platform === 'linux' ? { icon } : {}),
   onLink: (link, target) => {
@@ -316,6 +319,13 @@ const nexusPages = createNexusPagesWindow({
   // Pages only open from HML's own window, so services exist by then.
   onFile: (ref, data, target) => void services?.handleNexusDownload(ref, data, target)
 })
+
+/** False only when the file is certainly gone. */
+const fileExists = (file: string): Promise<boolean> =>
+  stat(file).then(
+    () => true,
+    (e: NodeJS.ErrnoException) => e.code !== 'ENOENT'
+  )
 
 // Registered at top level so a link from a second launch during startup isn't lost.
 if (hasLock) {
@@ -411,6 +421,15 @@ if (hasLock)
     app.on('browser-window-created', (_, window) => {
       optimizer.watchWindowShortcuts(window)
     })
+
+    const appImage = process.env['APPIMAGE']
+    if (process.platform === 'linux' && app.isPackaged && appImage) {
+      repairLinuxEntries({ home: homedir(), appImage, exists: fileExists }).catch((e) => {
+        console.warn(
+          `Repairing HML's desktop entries failed: ${e instanceof Error ? e.message : String(e)}`
+        )
+      })
+    }
 
     services = createServices(serviceDeps())
     void startCli(services)

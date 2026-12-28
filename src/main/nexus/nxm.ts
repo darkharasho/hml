@@ -1,3 +1,5 @@
+import path from 'node:path'
+
 /** A parsed `nxm://` download link ("Mod Manager Download" on nexusmods.com). */
 /** One file of one Nexus mod. */
 export interface NexusFileRef {
@@ -49,6 +51,12 @@ export function parseNxm(raw: string): NxmLink | null {
 export function findNxmArg(argv: string[]): string | null {
   return argv.find((a) => a.toLowerCase().startsWith('nxm://')) ?? null
 }
+
+export const NXM_DESKTOP = 'hml-nxm.desktop'
+
+/** Where HML's `nxm://` desktop entry is stored. */
+export const nxmDesktopFile = (home: string): string =>
+  path.join(home, '.local', 'share', 'applications', NXM_DESKTOP)
 
 /** The desktop entry that makes `xdg-mime` route `nxm://` links to HML. */
 export function linuxDesktopEntry(execPath: string): string {

@@ -2,6 +2,7 @@ import { mkdtempSync } from 'node:fs'
 import { readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, BrowserWindow, session, type Session, type WebContents } from 'electron'
+import { isKarui } from '../linuxEntries'
 import { NX_MAX_DOWNLOAD } from './api'
 import type { NxTarget } from '../../shared/types'
 import type { NexusFileRef } from './nxm'
@@ -97,15 +98,28 @@ function nexusSession(h: Handlers): Session {
   return s
 }
 
-/** HML's Nexus Mods window; links it catches go to `onLink` like ones from the OS would. */
-export function createNexusPagesWindow(opts: {
+interface PagesWindowOptions {
   parent: () => BrowserWindow | null
   icon?: string
   /** `target` is the profile the page was opened for, if any. */
   onLink(raw: string, target?: NxTarget): void
   /** A file downloaded from its Nexus page instead of a link (a mod with only manual downloads). */
   onFile(ref: NexusFileRef, data: Uint8Array, target?: NxTarget): void
-}): NexusPages {
+}
+
+/**
+ * HML's Nexus Mods window on Electron. KarUI shows no websites, so there is none: the renderer
+ * then opens the pages in the browser.
+ */
+export function nexusPagesFor(
+  versions: NodeJS.ProcessVersions,
+  opts: PagesWindowOptions
+): NexusPages | undefined {
+  return isKarui(versions) ? undefined : createNexusPagesWindow(opts)
+}
+
+/** HML's Nexus Mods window; links it catches go to `onLink` like ones from the OS would. */
+function createNexusPagesWindow(opts: PagesWindowOptions): NexusPages {
   const pages: NexusPages = createNexusPages({
     onLink: opts.onLink,
     onFile: opts.onFile,

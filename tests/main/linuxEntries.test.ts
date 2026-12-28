@@ -1,0 +1,130 @@
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { shimContents, type ShimTarget } from '../../src/main/cli/shim'
+import { isKarui, repairLinuxEntries } from '../../src/main/linuxEntries'
+import { linuxDesktopEntry } from '../../src/main/nexus/nxm'
+
+const OLD = '/home/me/AppImages/hml-1.12.3.AppImage'
+const NEW = '/home/me/AppImages/hml-1.13.0.AppImage'
+
+let home: string
+let nxmFile: string
+let shim: string
+beforeEach(async () => {
+  home = await mkdtemp(path.join(tmpdir(), 'hml-entries-'))
+  nxmFile = path.join(home, '.local', 'share', 'applications', 'hml-nxm.desktop')
+  shim = path.join(home, '.local', 'bin', 'hml')
+})
+afterEach(() => rm(home, { recursive: true, force: true }))
+
+const shimText = (...command: string[]): string =>
+  shimContents({ platform: 'linux', home, command, pathEnv: '' } satisfies ShimTarget)
+
+async function writeEntries(nxm: string, command: string): Promise<void> {
+  await mkdir(path.dirname(nxmFile), { recursive: true })
+  await mkdir(path.dirname(shim), { recursive: true })
+  await writeFile(nxmFile, nxm)
+  await writeFile(shim, command, { mode: 0o755 })
+}
+
+const entries = async (): Promise<string[]> => [
+  await readFile(nxmFile, 'utf8'),
+  await readFile(shim, 'utf8')
+]
+
+/** Repairs for an HML running from `appImage`, with only `present` on disk; keeps what it asked. */
+async function repair(
+  appImage: string,
+  ...present: string[]
+): Promise<{ nxm: boolean; shim: boolean; asked: string[] }> {
+  const asked: string[] = []
+  const r = await repairLinuxEntries({
+    home,
+    appImage,
+    exists: async (p) => {
+      asked.push(p)
+      return present.includes(p)
+    }
+  })
+  return { ...r, asked }
+}
+
+// Linux only: these are Linux files, with Linux paths and modes.
+describe.skipIf(process.platform === 'win32')('repairLinuxEntries', () => {
+  it('rewrites both entries when their AppImage is gone', async () => {
+    await writeEntries(linuxDesktopEntry(OLD), shimText(OLD))
+    expect(await repair(NEW, NEW)).toMatchObject({ nxm: true, shim: true })
+    expect(await entries()).toEqual([linuxDesktopEntry(NEW), shimText(NEW)])
+    expect((await stat(shim)).mode & 0o111).not.toBe(0)
+  })
+
+  it('leaves entries alone while their AppImage still exists', async () => {
+    const before = [linuxDesktopEntry(OLD), shimText(OLD)] as const
+    await writeEntries(...before)
+    expect(await repair(NEW, OLD, NEW)).toMatchObject({ nxm: false, shim: false })
+    expect(await entries()).toEqual(before)
+  })
+
+  it("leaves a file HML didn't write alone", async () => {
+    const foreign: [string, string][] = [
+      [
+        linuxDesktopEntry(OLD).replace(/^Name=.*$/m, 'Name=Another mod manager'),
+        shimText(OLD).replace(/^# HML command line.*\n/m, '')
+      ],
+      // HML's own, changed by the user: a rewrite would lose the change.
+      [linuxDesktopEntry(OLD) + 'Icon=mine\n', shimText(OLD).replace('exec ', 'FOO=1 exec ')],
+      // A development build's command, which starts no AppImage.
+      ['', shimText('/src/hml/electron', '/src/hml')]
+    ]
+    for (const before of foreign) {
+      await writeEntries(...before)
+      expect(await repair(NEW, NEW)).toEqual({ nxm: false, shim: false, asked: [] })
+      expect(await entries()).toEqual(before)
+    }
+  })
+
+  it('creates nothing when there are no entries', async () => {
+    expect(await repair(NEW, NEW)).toEqual({ nxm: false, shim: false, asked: [] })
+    expect(await readdir(home)).toEqual([])
+  })
+
+  it('repairs one entry without the other', async () => {
+    await writeEntries(linuxDesktopEntry(OLD), shimText(OLD))
+    await rm(nxmFile)
+    expect(await repair(NEW, NEW)).toMatchObject({ nxm: false, shim: true })
+    expect(await readdir(path.dirname(nxmFile))).toEqual([])
+  })
+
+  it('still repairs the hml command when the nxm entry cannot be read, then reports it', async () => {
+    await writeEntries(linuxDesktopEntry(OLD), shimText(OLD))
+    await rm(nxmFile)
+    await mkdir(nxmFile)
+    await expect(repair(NEW, NEW)).rejects.toThrow('EISDIR')
+    expect(await readFile(shim, 'utf8')).toBe(shimText(NEW))
+  })
+
+  it.each([
+    '/home/me/My Apps/hml.AppImage',
+    `/home/me/it's "HML"/hml.AppImage`,
+    '/home/me/$HOME/`x`/100%/%u.AppImage',
+    '/home/me/back\\slash\\\\two/hml.AppImage',
+    "/home/me/Téléchargements/' '/hml é.AppImage"
+  ])('reads back a path with spaces, quotes, $, % and é: %s', async (odd) => {
+    await writeEntries(linuxDesktopEntry(odd), shimText(odd))
+    expect(await repair(NEW, odd, NEW)).toEqual({ nxm: false, shim: false, asked: [odd, odd] })
+    expect(await repair(NEW, NEW)).toMatchObject({ nxm: true, shim: true })
+    expect(await entries()).toEqual([linuxDesktopEntry(NEW), shimText(NEW)])
+    // And the other way: HML now runs from the odd path.
+    expect(await repair(odd, odd)).toMatchObject({ nxm: true, shim: true })
+    expect(await entries()).toEqual([linuxDesktopEntry(odd), shimText(odd)])
+  })
+})
+
+describe('isKarui', () => {
+  it('is true only where KarUI sets its version', () => {
+    expect(isKarui({ ...process.versions, electron: '44.8.0' })).toBe(false)
+    expect(isKarui({ ...process.versions, electron: '44.8.0', karui: '0.4.0' })).toBe(true)
+  })
+})
