@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
+import { readEntry } from '../entryFile'
 
 /** Where the `hml` command goes, and what it runs. */
 export interface ShimTarget {
@@ -42,7 +43,7 @@ export function shimContents(t: ShimTarget): string {
 
 export async function shimStatus(t: ShimTarget): Promise<ShimStatus> {
   const file = shimFile(t)
-  const text = await fs.readFile(file, 'utf8').catch(() => null)
+  const text = await readEntry(file).catch(() => null)
   const dir = path.dirname(file)
   const sep = t.platform === 'win32' ? ';' : ':'
   const norm = (p: string): string =>

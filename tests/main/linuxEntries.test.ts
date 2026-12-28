@@ -1,4 +1,17 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  readlink,
+  rm,
+  stat,
+  symlink,
+  truncate,
+  writeFile
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -99,10 +112,30 @@ describe.skipIf(process.platform === 'win32')('repairLinuxEntries', () => {
 
   it('still repairs the hml command when the nxm entry cannot be read, then reports it', async () => {
     await writeEntries(linuxDesktopEntry(OLD), shimText(OLD))
+    // A link to itself.
+    await rm(nxmFile)
+    await symlink(nxmFile, nxmFile)
+    await expect(repair(NEW, NEW)).rejects.toThrow('ELOOP')
+    expect(await readFile(shim, 'utf8')).toBe(shimText(NEW))
+  })
+
+  it('leaves a folder, a pipe and a link to the AppImage alone, unread', async () => {
+    await writeEntries('', '')
     await rm(nxmFile)
     await mkdir(nxmFile)
-    await expect(repair(NEW, NEW)).rejects.toThrow('EISDIR')
-    expect(await readFile(shim, 'utf8')).toBe(shimText(NEW))
+    // Bigger than readFile can return: reading it would fail.
+    const appImage = path.join(home, 'hml.AppImage')
+    await writeFile(appImage, '')
+    await truncate(appImage, 5 * 1024 ** 3)
+    await rm(shim)
+    await symlink(appImage, shim)
+    expect(await repair(NEW, NEW)).toEqual({ nxm: false, shim: false, asked: [] })
+    expect((await lstat(nxmFile)).isDirectory()).toBe(true)
+    expect(await readlink(shim)).toBe(appImage)
+    // Reading a pipe nothing writes to would never end.
+    await rm(shim)
+    execFileSync('mkfifo', [shim])
+    expect(await repair(NEW, NEW)).toEqual({ nxm: false, shim: false, asked: [] })
   })
 
   it.each([

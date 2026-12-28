@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { installShim, shimContents, shimFile, type ShimTarget } from './cli/shim'
+import { readEntry } from './entryFile'
 import { linuxDesktopEntry, nxmDesktopFile } from './nexus/nxm'
 
 /** True on KarUI; false on Electron. */
@@ -31,12 +32,6 @@ export interface LinuxEntryDeps {
   appImage: string
   exists(p: string): Promise<boolean>
 }
-
-const readIfThere = (file: string): Promise<string | null> =>
-  fs.readFile(file, 'utf8').catch((e: NodeJS.ErrnoException) => {
-    if (e.code === 'ENOENT') return null
-    throw e
-  })
 
 /** The program an nxm entry starts; null unless the text is exactly what linuxDesktopEntry wrote. */
 function nxmProgram(text: string): string | null {
@@ -75,7 +70,7 @@ export async function repairLinuxEntries(
     programOf: (text: string) => string | null,
     rewrite: () => Promise<unknown>
   ): Promise<boolean> => {
-    const text = await readIfThere(file)
+    const text = await readEntry(file)
     const program = text === null ? null : programOf(text)
     if (program === null || (await d.exists(program))) return false
     await rewrite()
