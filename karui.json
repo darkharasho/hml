@@ -2,9 +2,9 @@
   "version": "0.4.0",
   "sha256": {
     "linux": "0000000000000000000000000000000000000000000000000000000000000000",
-    "win": "5fe1c25dc459e891ac385460db9b8372f29ceebeeb829898c28821bfc773edb0"
+    "win": "3cde4bbcc70125b6d2b449c7b885900792d52b7f571691708a8e7f7c3a0a7fea"
   },
-  "ciRun": 52416464292,
+  "ciRun": 52426502881,
   "defaultEngine": "electron",
   "karuiChannelEngine": "karui"
 }
