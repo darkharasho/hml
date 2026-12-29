@@ -9,8 +9,15 @@ export const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000
 
 export const DEV_UPDATE_MESSAGE = 'Updates only run in the installed app.'
 
+export const UNSIGNED_UPDATE_MESSAGE =
+  "The update isn't signed by HML's publisher, so it wasn't installed."
+
+/** What electron-updater logs with. */
+export type UpdateLogger = Record<'info' | 'warn' | 'error', (message?: unknown) => void>
+
 /** The subset of electron-updater's autoUpdater HML uses. */
 export interface AutoUpdaterLike {
+  logger: UpdateLogger | null
   autoDownload: boolean
   autoInstallOnAppQuit: boolean
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -42,6 +49,8 @@ export interface UpdaterDeps {
   onMoved(appImage: string): void
   setInterval?: (fn: () => void, ms: number) => unknown
   warn?: (message: string) => void
+  /** Where electron-updater's own log goes. */
+  logger?: UpdateLogger
 }
 
 export interface Updater extends UpdateApi {
@@ -51,9 +60,33 @@ export interface Updater extends UpdateApi {
   beforeQuit(): void
 }
 
+/**
+ * `text` without the name on HML's certificate, a person's. electron-updater puts it in what it says
+ * about a signature, and people paste errors and logs in public.
+ */
+function withoutPublisher(text: string): string {
+  if (/not signed by the application owner|Sign verification failed/.test(text)) {
+    return UNSIGNED_UPDATE_MESSAGE
+  }
+  return /publisherNames|SignerCertificate|Signature validated using/.test(text)
+    ? "Checked the update's signature."
+    : text
+}
+
+/** `logger` without the publisher's name. */
+function namelessLogger(logger: UpdateLogger): UpdateLogger {
+  const nameless =
+    (level: keyof UpdateLogger) =>
+    (message?: unknown): void => {
+      const text = message instanceof Error ? (message.stack ?? message.message) : String(message)
+      logger[level](withoutPublisher(text))
+    }
+  return { info: nameless('info'), warn: nameless('warn'), error: nameless('error') }
+}
+
 /** electron-updater errors can carry response headers on later lines; the first says what failed. */
 function firstLine(e: unknown): string {
-  const msg = e instanceof Error ? e.message : String(e)
+  const msg = withoutPublisher(e instanceof Error ? e.message : String(e))
   return msg.split('\n')[0].trim() || 'Update check failed.'
 }
 
@@ -83,6 +116,7 @@ export function createUpdater(deps: UpdaterDeps): Updater {
 
   function ensure(): Promise<AutoUpdaterLike> {
     loading ??= deps.load().then((u) => {
+      u.logger = namelessLogger(deps.logger ?? console)
       u.autoDownload = true
       u.autoInstallOnAppQuit = true
       u.on('checking-for-update', () => {

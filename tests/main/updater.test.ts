@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi, type Mock } from 'vitest'
 import {
   DEV_UPDATE_MESSAGE,
+  UNSIGNED_UPDATE_MESSAGE,
   UPDATE_CHECK_INTERVAL_MS,
   createUpdater,
   type AutoUpdaterLike,
@@ -19,6 +20,7 @@ function fakeUpdater(): AutoUpdaterLike & {
 } {
   const listeners = new Map<string, Listener[]>()
   const u = {
+    logger: console as AutoUpdaterLike['logger'],
     autoDownload: false,
     autoInstallOnAppQuit: false,
     checks: 0,
@@ -49,6 +51,7 @@ function setup(isPackaged = true): {
   warn: Mock<(m: string) => void>
   installProblem: Mock<(file: string) => string | null>
   onMoved: Mock<(appImage: string) => void>
+  logger: Record<'info' | 'warn' | 'error', Mock<(message?: unknown) => void>>
   updater: Updater
 } {
   const u = fakeUpdater()
@@ -57,6 +60,8 @@ function setup(isPackaged = true): {
   const warn = vi.fn<(m: string) => void>()
   const installProblem = vi.fn<(file: string) => string | null>(() => null)
   const onMoved = vi.fn<(appImage: string) => void>()
+  const write = (): Mock<(message?: unknown) => void> => vi.fn<(message?: unknown) => void>()
+  const logger = { info: write(), warn: write(), error: write() }
   const updater = createUpdater({
     isPackaged,
     version: '1.0.0',
@@ -64,9 +69,10 @@ function setup(isPackaged = true): {
     onState: (s) => states.push(s),
     installProblem,
     onMoved,
+    logger,
     warn
   })
-  return { u, states, load, warn, installProblem, onMoved, updater }
+  return { u, states, load, warn, installProblem, onMoved, logger, updater }
 }
 
 describe('dev build', () => {
@@ -187,6 +193,60 @@ describe('packaged build', () => {
     u.emit('update-downloaded', { version: '1.1.0' })
     await updater.restart()
     expect(u.installs).toBe(1)
+  })
+})
+
+// What electron-updater 6.8.9 says when a file isn't signed by one of its `publisherNames`.
+describe("an update that isn't signed by the publisher", () => {
+  const NAME = 'Søme Pérson'
+  const details = `publisherNames: ${NAME}, raw info: {\n  "SignerCertificate": {\n    "Subject": "CN=${NAME}"\n  }\n}`
+  const message = `New version 1.1.0 is not signed by the application owner: ${details}`
+  const refusal = (): Error =>
+    Object.assign(new Error(message), { code: 'ERR_UPDATER_INVALID_SIGNATURE' })
+
+  test('is told without the name, by the event and by the check', async () => {
+    const { updater, u, states } = setup()
+    u.nextCheck = async () => {
+      u.emit('error', refusal(), String(refusal().stack))
+      throw refusal()
+    }
+    expect(await updater.check()).toEqual({ ok: false, error: UNSIGNED_UPDATE_MESSAGE })
+    expect(states).toContainEqual({ status: 'error', message: UNSIGNED_UPDATE_MESSAGE })
+    expect(JSON.stringify(states)).not.toContain(NAME)
+    expect(UNSIGNED_UPDATE_MESSAGE).toMatch(/isn't signed by HML's publisher.*wasn't installed/)
+  })
+
+  test('is told without the name when the error lost its code', async () => {
+    const { updater, u } = setup()
+    await updater.check()
+    u.emit('error', new Error(message))
+    expect(await updater.getState()).toEqual({ status: 'error', message: UNSIGNED_UPDATE_MESSAGE })
+  })
+
+  test('is warned about without the name', async () => {
+    const { updater, u, warn } = setup()
+    u.nextCheck = () => Promise.reject(refusal())
+    await updater.start()
+    await vi.waitFor(() => expect(warn).toHaveBeenCalled())
+    expect(warn).toHaveBeenCalledWith(`HML update check failed: ${UNSIGNED_UPDATE_MESSAGE}`)
+  })
+
+  test("keeps the name out of electron-updater's own log", async () => {
+    const { updater, u, logger } = setup()
+    await updater.check()
+    const log = u.logger!
+    log.warn(`Signature validated using only CN ${NAME}. Please add your full Distinguished Name`)
+    log.warn(`Sign verification failed, installer signed with incorrect certificate: ${details}`)
+    log.error(`Error: ${refusal().stack}`)
+    log.error(refusal())
+    log.info(`{"SignerCertificate":{"Subject":"CN=${NAME}"}}`)
+    log.info('Checking for update')
+    log.warn('Cannot parse blockmap')
+    const lines = [logger.info, logger.warn, logger.error].flatMap((write) => write.mock.calls)
+    expect(JSON.stringify(lines)).not.toContain('Pérson')
+    expect(logger.info).toHaveBeenLastCalledWith('Checking for update')
+    expect(logger.warn).toHaveBeenLastCalledWith('Cannot parse blockmap')
+    expect(logger.error).toHaveBeenLastCalledWith(UNSIGNED_UPDATE_MESSAGE)
   })
 })
 
