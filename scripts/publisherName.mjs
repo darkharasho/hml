@@ -51,9 +51,20 @@ export function hasName(bytes, name) {
   )
 }
 
+/** `bytes` as text, less the lines that have `name` or a certificate's in them, and how many those are. */
+function withoutNames(bytes, name) {
+  const lines = bytes.toString('utf8').trimEnd().split(/\r?\n/)
+  const kept = lines.filter(
+    (line) => !/Developer ID [A-Z][a-z]+:/.test(line) && !hasName(Buffer.from(line), name)
+  )
+  return { text: kept.join('\n'), left: lines.length - kept.length }
+}
+
 // `node scripts/publisherName.mjs mask`: hides the name in the rest of a workflow job.
 // `node scripts/publisherName.mjs show <file>...`: prints files that have no name in them, and
 // fails for those that do, with only their names.
+// `node scripts/publisherName.mjs rest <file>...`: prints files less the lines with a name in them,
+// for a program that can't do its work without saying it.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const [command, ...files] = process.argv.slice(2)
@@ -73,8 +84,19 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
           console.log(`--- ${path.basename(file)}\n${bytes.toString('utf8')}`)
         }
       }
+    } else if (command === 'rest' && files.length) {
+      for (const file of files) {
+        const { text, left } = withoutNames(readFileSync(file), name)
+        if (hasName(Buffer.from(text), name)) {
+          console.log(`::warning::${path.basename(file)} has the publisher's name in it.`)
+        } else {
+          console.log(
+            `--- ${path.basename(file)}, without ${left} lines that name a person\n${text}`
+          )
+        }
+      }
     } else {
-      throw new Error('usage: publisherName.mjs mask | show <file>...')
+      throw new Error('usage: publisherName.mjs mask | show <file>... | rest <file>...')
     }
   } catch (e) {
     console.error(`::error::${e.message}`)

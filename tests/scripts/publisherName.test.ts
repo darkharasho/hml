@@ -1,7 +1,8 @@
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { load } from 'js-yaml'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { hasName, maskCommand, publisherName } from '../../scripts/publisherName.mjs'
 
@@ -85,6 +86,41 @@ describe('hasName', () => {
   })
 })
 
+describe('release.yml', () => {
+  interface Step {
+    if?: string
+    uses?: string
+    run?: string
+  }
+  const text = readFileSync('.github/workflows/release.yml', 'utf8')
+  const { jobs } = load(text) as { jobs: Record<string, { steps: Step[] }> }
+
+  // What electron-builder.yml and the certificates say reaches these jobs' logs.
+  it.each([
+    ['build', /release-cli\.mjs/, 'show'],
+    ['build', /verifySignatures\.mjs/, 'show'],
+    ['build-mac', /electron-builder --mac/, 'rest']
+  ])('%s hides the name first, and what %s says goes to a file', (job, command, how) => {
+    const { steps } = jobs[job]
+    expect(steps[0].uses).toMatch(/^actions\/checkout@/)
+    expect(steps[1].run).toBe('node scripts/publisherName.mjs mask')
+    const at = steps.findIndex(({ run }) => command.test(run ?? ''))
+    const file = /> ("\$RUNNER_TEMP\/[a-z]+\.txt") 2>&1$/.exec(steps[at].run!.trim())![1]
+    expect(steps[at + 1].if).toMatch(/^always\(\)/)
+    expect(steps[at + 1].run).toContain(`[ -f ${file} ]`)
+    expect(steps[at + 1].run).toContain(`node scripts/publisherName.mjs ${how} ${file}`)
+  })
+
+  it('packages in no other job, and never lists the identities', () => {
+    for (const [name, { steps }] of Object.entries(jobs)) {
+      const runs = steps.map(({ run }) => run ?? '').join('\n')
+      if (!name.startsWith('build'))
+        expect(runs).not.toMatch(/electron-builder|release-cli|Signature/)
+      expect(runs).not.toMatch(/^\s*security find-identity [^|]*$/m)
+    }
+  })
+})
+
 describe('the command', () => {
   let dir: string
   beforeEach(() => {
@@ -120,6 +156,29 @@ describe('the command', () => {
     expect(both.status).toBe(1)
     expect(both.stderr).toBe("::error::bad.txt has the publisher's name in it.\n")
     expect(both.stdout).toBe('--- good.txt\nhml.exe: Valid\n\n')
+  })
+
+  // The Mac's log always names the certificate, so refusing the whole file would show nothing.
+  it('prints the lines without the name, and how many it left out', () => {
+    const text = [
+      'packaging arch=arm64',
+      `signing identityName=Developer ID Application: ${NAME} (ABC)`,
+      'signing identityName=Developer ID Application: Somebody Else (ABC)',
+      'notarization successful'
+    ].join('\r\n')
+    writeFileSync(path.join(dir, 'mac.txt'), text)
+    expect(run(['rest', 'mac.txt'])).toMatchObject({
+      status: 0,
+      stdout:
+        '--- mac.txt, without 2 lines that name a person\npackaging arch=arm64\nnotarization successful\n'
+    })
+  })
+
+  it('prints nothing of a file with the name over two lines', () => {
+    writeFileSync(path.join(dir, 'split.txt'), NAME.replace(' ', '\n'))
+    const { status, stdout, stderr } = run(['rest', 'split.txt'])
+    expect(status).toBe(0)
+    expect(stdout + stderr).toBe("::warning::split.txt has the publisher's name in it.\n")
   })
 
   it('fails for a file that is missing', () => {

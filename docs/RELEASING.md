@@ -111,7 +111,9 @@ pin a newer run.
 `publisherName` in `electron-builder.yml` is a person's name, and these logs are
 public. The job hides it first (`scripts/publisherName.mjs mask`). What the build,
 the signature check and the chain say goes to files, and a file that has the name
-in it is not shown and fails the job.
+in it is not shown and fails the job. `release.yml` does the same, except on macOS:
+electron-builder always says whose certificate it signs with there, so only the
+lines without a name are shown.
 
 ## Required secrets / variables (GitHub repo settings)
 
