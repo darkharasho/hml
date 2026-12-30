@@ -65,13 +65,27 @@ describe('release.yml', () => {
     expect(first.run).toContain('scripts/draftRelease.mjs')
   })
 
-  it('refuses to go on without a required reviewer, before the wait and after it', () => {
-    for (const job of ['check', 'publish']) {
-      const steps = jobs[job].steps
-      const reviewer = steps.findIndex((s) => s.run?.includes('requireReviewer.mjs release'))
-      expect(reviewer).toBeGreaterThan(0)
-      const changes = steps.findIndex((s) => s.run?.includes('gh release edit'))
-      expect(changes).toBeGreaterThan(reviewer)
+  it.each([
+    // Before the builds, before the owner is asked, and after the wait.
+    ['draft', 'draftRelease.mjs "${GITHUB_REF#refs/tags/}" --create'],
+    ['check', 'gh release edit'],
+    ['publish', 'gh release edit']
+  ])('refuses in %s to go on without a required reviewer', (job, change) => {
+    const { steps } = jobs[job]
+    const reviewer = steps.findIndex((s) => s.run?.includes('requireReviewer.mjs release'))
+    expect(reviewer).toBeGreaterThan(0)
+    expect(steps.findIndex((s) => s.run?.includes(change))).toBeGreaterThan(reviewer)
+  })
+
+  it('names the step after the wait by what it checks', () => {
+    const [step] = running('publish', 'requireReviewer.mjs')
+    expect(step.name).toBe('Check the environment still has a reviewer')
+  })
+
+  it('downloads the mac files for the draft check', () => {
+    const [step] = running('check', 'gh release download')
+    for (const pattern of ['*.yml', '*.dmg', '*.zip', '*.zip.blockmap']) {
+      expect(step.run).toContain(`--pattern '${pattern}'`)
     }
   })
 

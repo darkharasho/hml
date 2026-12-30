@@ -61,6 +61,12 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
+      # Here so that a missing reviewer shows before the builds, not after them.
+      - name: Check publishing will wait for the owner
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: node scripts/requireReviewer.mjs release
       # Fails if the tag's release is already public, and with it every job after this one.
       - name: Create the draft release
         env:
@@ -246,13 +252,14 @@ jobs:
 
       # A gap here would leave some installed apps without an update, or without the way back to
       # Electron, so the release stays a draft.
-      - name: Check the draft has every Linux and Windows update file and what they name
+      - name: Check the draft has every update file and what they name
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tag="${GITHUB_REF#refs/tags/}"
           gh release download "$tag" --dir "$RUNNER_TEMP/draft" \
-            --pattern '*.yml' --pattern '*.AppImage' --pattern '*.exe' --pattern '*.exe.blockmap'
+            --pattern '*.yml' --pattern '*.AppImage' --pattern '*.exe' --pattern '*.exe.blockmap' \
+            --pattern '*.dmg' --pattern '*.zip' --pattern '*.zip.blockmap'
           node scripts/checkUpdateFiles.mjs "$RUNNER_TEMP/draft" "${tag#v}"
 
       # Same parser scripts/release.mjs checks with before it tags.
@@ -284,7 +291,7 @@ jobs:
         run: node scripts/draftRelease.mjs "${GITHUB_REF#refs/tags/}"
 
       # Had the environment gone, naming it would have made one that waits for nobody.
-      - name: Check this job waited for the owner
+      - name: Check the environment still has a reviewer
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}

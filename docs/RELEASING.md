@@ -16,6 +16,8 @@ reviewer** ([The wait for the owner](#the-wait-for-the-owner) says how to check)
    ```bash
    npm version patch --no-git-tag-version   # or minor / major
    ```
+   Commit `package.json` and `package-lock.json`: step 3 takes only
+   `RELEASE_NOTES.md` uncommitted.
 2. **Write the release notes.** Ask Claude to write `RELEASE_NOTES.md` for the
    new version — it reads the commits/diff since the last tag and writes the
    `Version v<version> — <date>` section by hand, following
@@ -53,8 +55,8 @@ gh api repos/darkharasho/hml/environments/release \
 ```
 
 `Not Found` means there is no environment, and `0` that it waits for nobody. The
-`check` and `publish` jobs ask the same (`scripts/requireReviewer.mjs`) and fail,
-so the release stays a draft. Add the reviewer and run the failed jobs again.
+`draft`, `check` and `publish` jobs ask the same (`scripts/requireReviewer.mjs`)
+and fail, so nothing is published. Add the reviewer and run the failed jobs again.
 
 To make it: Settings, Environments, New environment, `release`; tick "Required
 reviewers" and add the owner. Leave "Prevent self-review" off, or whoever pushed
@@ -63,16 +65,35 @@ branches and tags, allow the tags `v*`.
 
 **To approve:** when `check` has passed, open the run under Actions (GitHub also
 sends a mail), try the files on the draft release, then "Review deployments", tick
-`release`, "Approve and deploy". "Reject" leaves the draft as it is.
+`release`, "Approve and deploy".
+
+**While it waits, don't add, replace or delete files on the draft.** They were
+checked before the wait, and `publish` doesn't check them again. The notes may be
+edited by hand, but running `check` again (as "Re-run all jobs" does) replaces
+them with those from `RELEASE_NOTES.md`.
+
+**If the trial finds a problem**, the fix goes out under a new version:
+
+1. **Reject the waiting run** ("Review deployments", tick `release`, "Reject").
+   Until then it can be approved for up to 30 days, long after you have moved on.
+2. **Delete its draft**, and keep the tag:
+   `gh release delete v<version> -R darkharasho/hml`. Without a draft, `publish`
+   refuses even if somebody runs it again.
+3. Commit the fix on `main` and [cut a release](#cutting-a-release) with the next
+   version. `npm run release` does nothing for a tag that is already on origin. The
+   notes cover everything since the last *published* release.
+
+**If you rejected by mistake**, leave the draft and use "Re-run failed jobs" on
+the run: `publish` asks for approval again. That works within the 30 days.
 
 A wait ends after 30 days: the job fails and the release stays a draft. GitHub
 runs jobs again only within 30 days of the run's start, so after that, bump the
 version and release again.
 
 **To take the wait out:** in `release.yml`, remove `environment: release` from
-`publish`, and the step that runs `requireReviewer.mjs` from both `check` and
+`publish`, and the step that runs `requireReviewer.mjs` from `draft`, `check` and
 `publish`; change `tests/scripts/releaseWorkflow.test.ts` to match. Removing only
-the reviewer on GitHub makes the release fail at `check`.
+the reviewer on GitHub makes the release fail at `draft`.
 
 ## Two engines, three channels
 
@@ -235,7 +256,8 @@ When the secret expires, make a new one on the app registration, update the
 ## What the workflow does
 
 - **test** — `npm ci`, typecheck, lint, unit tests.
-- **draft** — creates a **draft** GitHub release for the tag. Nobody sees it, and
+- **draft** — checks that publishing will wait for the owner, then creates a
+  **draft** GitHub release for the tag. Nobody sees it, and
   no installed HML updates to it, until the last job publishes it.
 - **build** (Linux and Windows) — gets the pinned KarUI build, then makes one
   package per channel with KarUI's packager and HML's own `electron-builder.yml`.
@@ -243,10 +265,10 @@ When the secret expires, make a new one on the app registration, update the
 - **build-mac** (dmg + zip, x64 and arm64) — `npm run build`, then
   `electron-builder --mac --publish always`, which signs, notarizes and uploads
   to the draft.
-- **check** — downloads the Linux and Windows files from the draft and checks
-  that all six update files are there and that every file they name has the size
-  and SHA-512 they give (`scripts/checkUpdateFiles.mjs`). Then it sets the release
-  body from `RELEASE_NOTES.md`.
+- **check** — downloads the files from the draft and checks that all seven update
+  files are there and that every file they name has the size and SHA-512 they give
+  (`scripts/checkUpdateFiles.mjs`). Then it sets the release body from
+  `RELEASE_NOTES.md`.
 - **publish** — waits for [the owner's approval](#the-wait-for-the-owner), checks
   that the release is still a draft, and flips it out of draft.
 

@@ -15,6 +15,10 @@ beforeEach(() => {
     build(`${yml}.yml`, `hml${channel}-1.13.0-setup.exe`)
     writeFileSync(path.join(dir, `hml${channel}-1.13.0-setup.exe.blockmap`), 'blocks')
   }
+  buildMac()
+  for (const name of MAC.filter((n) => n.endsWith('.zip'))) {
+    writeFileSync(path.join(dir, `${name}.blockmap`), 'blocks')
+  }
 })
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
@@ -26,6 +30,19 @@ function build(yml: string, name: string, over: Record<string, unknown> = {}): v
   const files = [{ url: name, sha512, size: data.length, ...over }]
   const text = dump({ version: '1.13.0', files, path: name, sha512, releaseDate: '2026-12-27' })
   writeFileSync(path.join(dir, yml), text)
+}
+
+/** What the mac build uploads, in the order its update file has them. */
+const MAC = ['x64.zip', 'arm64.zip', 'x64.dmg', 'arm64.dmg'].map((end) => `hml-1.13.0-mac-${end}`)
+
+/** Writes latest-mac.yml, which names every mac file, and the files. */
+function buildMac(names: string[] = MAC): void {
+  const files = names.map((url) => {
+    const data = `contents of ${url}`
+    writeFileSync(path.join(dir, url), data)
+    return { url, sha512: createHash('sha512').update(data).digest('base64'), size: data.length }
+  })
+  writeFileSync(path.join(dir, 'latest-mac.yml'), dump({ version: '1.13.0', files }))
 }
 
 const check = (): Promise<string[]> => checkUpdateFiles(dir, '1.13.0')
@@ -44,7 +61,11 @@ describe('checkUpdateFiles', () => {
     'electron.yml',
     'hml-electron-1.13.0.AppImage',
     'hml-karui-1.13.0-setup.exe',
-    'hml-1.13.0-setup.exe.blockmap'
+    'hml-1.13.0-setup.exe.blockmap',
+    'latest-mac.yml',
+    ...MAC,
+    'hml-1.13.0-mac-x64.zip.blockmap',
+    'hml-1.13.0-mac-arm64.zip.blockmap'
   ])('reports a missing %s', async (name) => {
     rmSync(path.join(dir, name))
     const problems = await check()
@@ -93,6 +114,24 @@ describe('checkUpdateFiles', () => {
   ])('reports %s naming %s', async (yml, name, right) => {
     build(yml, 'other', { url: name })
     expect(await check()).toEqual([`${yml} names "${name}", not ${right}`])
+  })
+
+  it('reports a mac file the update file leaves out, though it is there', async () => {
+    buildMac(MAC.slice(0, 3))
+    expect(await check()).toEqual(['latest-mac.yml does not name hml-1.13.0-mac-arm64.dmg'])
+  })
+
+  it('reports a mac update file naming a file that is not of this release', async () => {
+    buildMac([...MAC, 'hml-1.12.3-mac-x64.zip'])
+    expect(await check()).toEqual([
+      'latest-mac.yml names "hml-1.12.3-mac-x64.zip", which is no mac file of 1.13.0'
+    ])
+  })
+
+  it('reports a mac file of the right size with other contents', async () => {
+    const name = 'hml-1.13.0-mac-arm64.dmg'
+    writeFileSync(path.join(dir, name), 'x'.repeat(`contents of ${name}`.length))
+    expect(await check()).toEqual([`latest-mac.yml: ${name} has another SHA-512`])
   })
 
   it('reports a file that is not YAML', async () => {
