@@ -155,9 +155,10 @@ and the sha256 of its archive for each platform. The workflow downloads
 release `v<version>` and runs nothing from them unless the sha256 matches. It is
 needed for every release, even with both settings on `electron`.
 
-A sha256 of all zeros means that no build is pinned yet: the build jobs then fail
-at "Get the KarUI build pinned in karui.json", and nothing is published. How the
-archives are made is in KarUI's `packages/packager/README.md`.
+A sha256 of all zeros, for either platform, means that no release is pinned yet:
+both build jobs then fail at "Get the KarUI build pinned in karui.json", before
+they download anything, and nothing is published. How the archives are made is in
+KarUI's `packages/packager/README.md`.
 
 ### Test builds
 

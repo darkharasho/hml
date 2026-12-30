@@ -87,11 +87,33 @@ describe('fetchKarui', () => {
     expectNothingLeft()
   })
 
-  it("refuses to run while karui.json's sha256 is all zeros, before downloading", async () => {
-    const unpinned = config({ sha256: { linux: '0'.repeat(64), win: '0'.repeat(64) } })
-    await expect(run(serve, { config: unpinned })).rejects.toThrow(
-      /no KarUI build is pinned for linux/
-    )
+  it.each([
+    ['linux', ['linux', 'win']],
+    ['win', ['linux', 'win']],
+    // The release needs both, and a test build's archive is in no release.
+    ['linux', ['win']],
+    ['win', ['linux']]
+  ] as const)(
+    'on %s, refuses to download while the sha256 of %j is all zeros',
+    async (platform, unpinned) => {
+      const pins = { linux: sha256(archive), win: sha256(archive) }
+      for (const name of unpinned) pins[name] = '0'.repeat(64)
+      await expect(run(serve, { platform, config: config({ sha256: pins }) })).rejects.toThrow(
+        new RegExp(`no KarUI release is pinned yet .*sha256\\.${unpinned[0]}`)
+      )
+      expect(asked).toEqual([])
+      expectNothingLeft()
+    }
+  )
+
+  it('takes a local archive by its own pin, whatever the other one is', async () => {
+    const pins = { linux: '0'.repeat(64), win: sha256(archive) }
+    const archived = { archive: path.join(dir, NAME), config: config({ sha256: pins }) }
+    await run(serve, { ...archived, platform: 'win' })
+    expect(readFileSync(path.join(out, 'host', 'karui'), 'utf8')).toBe('the host')
+    await new Promise((done) => server!.close(done))
+    rmSync(out, { recursive: true })
+    await expect(run(serve, archived)).rejects.toThrow(/no KarUI release is pinned yet/)
     expect(asked).toEqual([])
   })
 

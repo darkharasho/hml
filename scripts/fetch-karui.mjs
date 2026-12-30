@@ -23,8 +23,11 @@ const MAX_BYTES = 300 * 1024 * 1024
 const MAX_REDIRECTS = 5
 const TIMEOUT_MS = 10 * 60 * 1000
 
-/** The archive `config` (karui.json's contents) pins for a platform; throws if it pins none. */
-function pinnedArchive({ version, sha256 }, platform) {
+/**
+ * The archive `config` (karui.json's contents) pins for a platform; throws if it pins none. For a
+ * `download`, which only a release does, the other platform's has to be pinned too.
+ */
+function pinnedArchive({ version, sha256 }, platform, { download }) {
   if (platform !== 'linux' && platform !== 'win')
     throw new Error('The platform must be linux or win.')
   if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) {
@@ -34,9 +37,11 @@ function pinnedArchive({ version, sha256 }, platform) {
   if (!/^[0-9a-f]{64}$/.test(pin)) {
     throw new Error(`karui.json's sha256.${platform} is not a sha256 in lower-case hex.`)
   }
-  if (/^0+$/.test(pin)) {
+  const needed = download ? ['linux', 'win'] : [platform]
+  const unpinned = needed.find((name) => /^0+$/.test(sha256[name]))
+  if (unpinned) {
     throw new Error(
-      `karui.json: no KarUI build is pinned for ${platform} (its sha256 is all zeros), so nothing ` +
+      `karui.json: no KarUI release is pinned yet (sha256.${unpinned} is all zeros), so nothing ` +
         'can be released. See "The KarUI build" in docs/RELEASING.md.'
     )
   }
@@ -92,7 +97,7 @@ export async function fetchKarui({
   fetch = globalThis.fetch,
   maxBytes = MAX_BYTES
 }) {
-  const pinned = pinnedArchive(config, platform)
+  const pinned = pinnedArchive(config, platform, { download: !archive })
   if (existsSync(out)) throw new Error(`${out} already exists.`)
   // What is checked is what is unpacked, so a local archive is copied first.
   const file = `${out}.download`
