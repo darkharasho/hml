@@ -2,11 +2,15 @@
 
 HML ships signed, auto-updating desktop builds. A push of a `v*` tag runs
 `.github/workflows/release.yml`, which builds the Linux, Windows and macOS files,
-publishes them to a GitHub Release, and fills the notes from `RELEASE_NOTES.md`.
+puts them on a draft GitHub Release with the notes from `RELEASE_NOTES.md`, and
+publishes it once the owner approves.
 Installed copies of HML update themselves from that release via
 `electron-updater` (`src/main/updater.ts`).
 
 ## Cutting a release
+
+**Before a tag is pushed, the `release` environment must exist, with a required
+reviewer** ([The wait for the owner](#the-wait-for-the-owner) says how to check).
 
 1. **Bump the version** in `package.json` (no git tag yet):
    ```bash
@@ -30,8 +34,45 @@ Installed copies of HML update themselves from that release via
 the workflow extracts the `Version v<tag> — <date>` section for the release body
 (`node scripts/releaseNotes.mjs v<version>` prints what it will use).
 
-A pushed tag goes live once the builds finish. To fix a bad release, bump the
+A pushed tag goes live once the builds finish and the owner approves. To fix a bad
+release, bump the version and release again.
+
+## The wait for the owner
+
+The `publish` job names the environment `release`, which has the owner as its
+required reviewer. Until they approve, the release is a draft that only those who
+can push to the repository see.
+
+GitHub creates a missing environment the first time a job names it, **with no
+reviewer, and runs the job at once**. So the environment has to be there before the
+tag. To check, with a read-only command that prints `1` or more when it is right:
+
+```bash
+gh api repos/darkharasho/hml/environments/release \
+  --jq '[.protection_rules[] | select(.type == "required_reviewers") | .reviewers[]] | length'
+```
+
+`Not Found` means there is no environment, and `0` that it waits for nobody. The
+`check` and `publish` jobs ask the same (`scripts/requireReviewer.mjs`) and fail,
+so the release stays a draft. Add the reviewer and run the failed jobs again.
+
+To make it: Settings, Environments, New environment, `release`; tick "Required
+reviewers" and add the owner. Leave "Prevent self-review" off, or whoever pushed
+the tag can't approve their own release. If deployments are limited to some
+branches and tags, allow the tags `v*`.
+
+**To approve:** when `check` has passed, open the run under Actions (GitHub also
+sends a mail), try the files on the draft release, then "Review deployments", tick
+`release`, "Approve and deploy". "Reject" leaves the draft as it is.
+
+A wait ends after 30 days: the job fails and the release stays a draft. GitHub
+runs jobs again only within 30 days of the run's start, so after that, bump the
 version and release again.
+
+**To take the wait out:** in `release.yml`, remove `environment: release` from
+`publish`, and the step that runs `requireReviewer.mjs` from both `check` and
+`publish`; change `tests/scripts/releaseWorkflow.test.ts` to match. Removing only
+the reviewer on GitHub makes the release fail at `check`.
 
 ## Two engines, three channels
 
@@ -126,7 +167,7 @@ The macOS and Windows signing secrets are **already set** on `darkharasho/hml`
 (loaded from 1Password with `gh secret set`, see below). If they go missing, the
 `build-mac` job fails at "Verify macOS signing identity is visible" or the
 Windows build fails at "Check the Windows signing secrets are set", and the
-release stays a draft (the publish job needs every build).
+release stays a draft (the `check` job needs every build).
 
 | Name | Type | Purpose |
 | --- | --- | --- |
@@ -202,10 +243,15 @@ When the secret expires, make a new one on the app registration, update the
 - **build-mac** (dmg + zip, x64 and arm64) — `npm run build`, then
   `electron-builder --mac --publish always`, which signs, notarizes and uploads
   to the draft.
-- **publish** — downloads the Linux and Windows files from the draft and checks
+- **check** — downloads the Linux and Windows files from the draft and checks
   that all six update files are there and that every file they name has the size
   and SHA-512 they give (`scripts/checkUpdateFiles.mjs`). Then it sets the release
-  body from `RELEASE_NOTES.md` and flips the release out of draft.
+  body from `RELEASE_NOTES.md`.
+- **publish** — waits for [the owner's approval](#the-wait-for-the-owner), checks
+  that the release is still a draft, and flips it out of draft.
+
+Every action is pinned by commit, with its version beside it. To move to a newer
+one, look up the tag's commit with `gh api repos/<owner>/<action>/commits/<tag> --jq .sha`.
 
 If a job fails before the release is public, it stays a draft and nobody gets it.
 Failed jobs can be run again; they replace what they uploaded to the draft.

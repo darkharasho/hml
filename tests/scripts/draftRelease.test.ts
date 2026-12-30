@@ -91,6 +91,7 @@ describe('release.yml', () => {
     })
     expect(jobs).toEqual([
       ['build', true],
+      ['check', true],
       ['publish', true]
     ])
   })

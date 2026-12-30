@@ -5,8 +5,9 @@ on:
     tags:
       - 'v*'
 
+# A job that changes the release asks for more.
 permissions:
-  contents: write
+  contents: read
 
 # Two runs for one tag would change the same draft. The second waits; stopping the first could
 # leave files half uploaded.
@@ -21,7 +22,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       # electron-builder names the release after package.json's version, so a tag that doesn't
       # match would publish files under a different release than the tag.
       - name: Check the tag matches package.json
@@ -32,7 +33,7 @@ jobs:
             echo "::error::Tag $tag doesn't match package.json version $version (expected v$version)."
             exit 1
           fi
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           # vitest 5 needs Node ^22.12; electron-vite 6 and vite 8 need >=22.12 too.
           node-version: 22
@@ -45,16 +46,19 @@ jobs:
       - name: Unit tests
         run: npm test
 
-  # One draft for every builder to upload into; nothing in it is public until the publish job.
+  # One draft for every builder to upload into; nothing in it is public until the publish job,
+  # which waits for the owner.
   # Without it the parallel builds could each create their own draft for the tag. The mac build's
   # electron-builder (releaseType: draft) uploads into an existing draft whose tag_name matches
   # (electron-publish GitHubPublisher.getOrCreateRelease).
   draft:
     needs: [test]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       # Fails if the tag's release is already public, and with it every job after this one.
@@ -84,6 +88,8 @@ jobs:
             platform: win
             sign: --sign
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Hide the publisher's name
@@ -127,7 +133,7 @@ jobs:
         if: always()
         shell: bash
         run: if [ -f "$RUNNER_TEMP/build.txt" ]; then node scripts/publisherName.mjs show "$RUNNER_TEMP/build.txt"; fi
-      # Before the upload. The release stays a draft if this fails, since publish needs every build.
+      # Before the upload. The release stays a draft if this fails, since check needs every build.
       - name: Verify the installers and the programs in them are signed
         if: runner.os == 'Windows'
         shell: bash
@@ -156,11 +162,13 @@ jobs:
   build-mac:
     needs: [draft]
     runs-on: macos-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Hide the publisher's name
         run: node scripts/publisherName.mjs mask
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -176,7 +184,7 @@ jobs:
       # CSC_LINK, which skips that code path entirely.
       - name: Import macOS signing certificate
         if: runner.os == 'macOS'
-        uses: apple-actions/import-codesign-certs@v7
+        uses: apple-actions/import-codesign-certs@288b8ec97b82c66b6f2a6baaf7acc8dfbcbe331c # v7.2.0
         with:
           p12-file-base64: ${{ secrets.CSC_LINK }}
           p12-password: ${{ secrets.CSC_KEY_PASSWORD }}
@@ -207,12 +215,16 @@ jobs:
         if: always()
         run: if [ -f "$RUNNER_TEMP/build.txt" ]; then node scripts/publisherName.mjs rest "$RUNNER_TEMP/build.txt"; fi
 
-  publish:
+  # Everything that can be checked before the owner is asked, so that the draft they try is whole.
+  # It can write, as GitHub lists drafts to no other token, and it sets the notes.
+  check:
     needs: [build, build-mac]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -225,6 +237,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: node scripts/draftRelease.mjs "${GITHUB_REF#refs/tags/}"
+
+      - name: Check publishing will wait for the owner
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: node scripts/requireReviewer.mjs release
 
       # A gap here would leave some installed apps without an update, or without the way back to
       # Electron, so the release stays a draft.
@@ -248,6 +266,29 @@ jobs:
             exit 1
           fi
           gh release edit "$tag" --notes-file "$RUNNER_TEMP/notes.md"
+
+  # Waits until the owner, the required reviewer of the environment, approves (docs/RELEASING.md).
+  publish:
+    needs: [check]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # The wait can be days, and this job can be run again alone.
+      - name: Check the release is still a draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: node scripts/draftRelease.mjs "${GITHUB_REF#refs/tags/}"
+
+      # Had the environment gone, naming it would have made one that waits for nobody.
+      - name: Check this job waited for the owner
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: node scripts/requireReviewer.mjs release
 
       - name: Publish release
         env:
