@@ -129,7 +129,7 @@ jobs:
         working-directory: karui
         run: npm ci
       # `--signed` also has it take the electron package beside karui's: KarUI's rescue program must accept
-      # that installer by the publisher the signed app names. It fails if either is missing.
+      # that installer by the publisher the signed app names (the case signed-back).
       - name: Run the update chain
         timeout-minutes: 90
         working-directory: karui
@@ -138,6 +138,11 @@ jobs:
         run: |
           node scripts/update-chain/windows.mjs --hml ../hml --host "$RUNNER_TEMP/karui/host" \
             --signed "$RUNNER_TEMP/signed/karui" > "$RUNNER_TEMP/chain.txt" 2>&1
+      # An older KarUI's chain passes without that case, and proves nothing about it.
+      - name: Check the signed way back was tested
+        run: |
+          grep -q '^ok signed-back ' "$RUNNER_TEMP/chain.txt" ||
+            { echo "::error::the pinned KarUI is older than the case signed-back: pin a newer run"; exit 1; }
       - name: Show what the chain said, unless it has the publisher's name in it
         if: always()
         run: if [ -f "$RUNNER_TEMP/chain.txt" ]; then node scripts/publisherName.mjs show "$RUNNER_TEMP/chain.txt"; fi

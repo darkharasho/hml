@@ -166,11 +166,12 @@ A push to the `karui` branch runs `.github/workflows/karui-test-build.yml`,
 unless it changes only docs, tests or the site. It makes signed Windows packages
 of every channel, checks their signatures, and runs KarUI's Windows update chain
 with them in the same job. That includes the way back from KarUI: its rescue
-program has to accept the signed Electron installer. It publishes nothing: only
-pictures of the runner's screen are uploaded. The signed packages stay on the
-runner. They are in no artifact, which anybody signed in can download, and in no
-Actions cache, which a pull request from a fork can read. So running the chain
-again means signing again.
+program has to accept the signed Electron installer. A pinned KarUI that is too
+old to test that fails the job. It publishes nothing: only pictures of the
+runner's screen are uploaded. The signed packages stay on the runner. They are
+in no artifact, which anybody signed in can download, and in no Actions cache,
+which a pull request from a fork can read. So running the chain again means
+signing again.
 
 It takes KarUI from a CI run instead of a release. Two values in `karui.json` pin
 it: `ciRun`, the number of the run, and `sha256.win`, the sha256 of its

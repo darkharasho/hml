@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { load } from 'js-yaml'
 import { describe, expect, it } from 'vitest'
@@ -116,6 +118,32 @@ describe('karui-test-build.yml', () => {
     expect(run).not.toContain('--only')
     // Where karui-release puts both of the packages that it needs, a folder per channel.
     expect(jobs.windows.steps[at(/release-cli\.mjs/)].run).toContain('--out "$RUNNER_TEMP/signed"')
+  })
+
+  it('fails when the pinned KarUI has no case for the signed way back', () => {
+    const step = jobs.windows.steps[at(/signed-back/)]
+    expect(at(/signed-back/)).toBe(at(/update-chain\/windows\.mjs/) + 1)
+    // Only after a chain that passed.
+    expect(step).not.toHaveProperty('if')
+    expect(step).not.toHaveProperty('continue-on-error')
+    const dir = mkdtempSync(path.join(tmpdir(), 'hml-chain-'))
+    try {
+      const check = (chain: string): { status: number | null; stdout: string } => {
+        writeFileSync(path.join(dir, 'chain.txt'), chain)
+        const env = { ...process.env, RUNNER_TEMP: dir }
+        return spawnSync('bash', ['-e', '-c', step.run!], { encoding: 'utf8', env })
+      }
+      expect(check('ok signed (52.4 s)\nok signed-back (60.1 s)\n').status).toBe(0)
+      for (const chain of ['ok signed (52.4 s)\n', 'skipped signed-back (no --signed)\n', '']) {
+        const { status, stdout } = check(chain)
+        expect(status).toBe(1)
+        expect(stdout).toBe(
+          '::error::the pinned KarUI is older than the case signed-back: pin a newer run\n'
+        )
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('leaves time for the steps after the chain', () => {
