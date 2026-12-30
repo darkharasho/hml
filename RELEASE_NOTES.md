@@ -1,5 +1,32 @@
 # Release Notes
 
+Version v1.13.0 — December 30, 2026
+
+| Platform | File |
+| --- | --- |
+| **Windows** | `hml-1.13.0-setup.exe` |
+| **macOS** (Apple Silicon) | `hml-1.13.0-mac-arm64.dmg` |
+| **macOS** (Intel) | `hml-1.13.0-mac-x64.dmg` |
+| **Linux** | `hml-1.13.0.AppImage` |
+
+## Links and commands survive an update
+Clicking a Nexus download link or running an `hml` command while HML was updating or closing could do nothing. Now HML opens and handles it.
+
+## Safer updates and moves on Linux
+- HML checks that there's room for an update before it installs one. A full disk could leave you with no HML at all.
+- If you move or rename the AppImage, start it once. Nexus links and the `hml` command then point at the new place.
+
+## Fixes
+- Your saved Nexus Mods key and GitHub token stay put when your system's password storage isn't available for a while.
+- Pictures and links in the READMEs of mods on the GitHub tab now work when the author wrote them relative to the repo.
+
+NOTE: The update to 1.13.0 is still installed by your current HML, so the update protections start with the one after it.
+
+## KarUI beta
+Want to try it? Take `hml-karui-1.13.0-setup.exe` (Windows) or `hml-karui-1.13.0.AppImage` (Linux). [How to try it, and how to go back](https://github.com/darkharasho/hml#try-the-karui-beta).
+
+It's the same HML on a new, lighter engine of my own. In my tests it uses about half the memory, and the download is much smaller.
+
 Version v1.12.3 — December 3, 2026
 
 ## Shared Thunderstore mods update again
