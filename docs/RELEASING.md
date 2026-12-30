@@ -15,8 +15,9 @@ Installed copies of HML update themselves from that release via
 2. **Write the release notes.** Ask Claude to write `RELEASE_NOTES.md` for the
    new version — it reads the commits/diff since the last tag and writes the
    `Version v<version> — <date>` section by hand, following
-   `docs/release-notes-style.md`. (No AI/network call lives in the build; the
-   notes are authored at release time.)
+   `docs/release-notes-style.md`: the normal downloads first, the KarUI beta
+   last. (No AI/network call lives in the build; the notes are authored at
+   release time.)
 3. **Tag + push** (this is the trigger):
    ```bash
    npm run release
@@ -45,6 +46,10 @@ download came from, and stays on it.
 | `electron` | people who went back to Electron, by hand or because KarUI couldn't start | always Electron |
 
 macOS has one build, on Electron, and none of this affects it.
+
+People get the beta, and leave it, as the README's "Try the KarUI beta" says. On
+KarUI, Settings says "KarUI beta" after the version and has no "Download pages in
+my browser".
 
 `karui.json` is the only thing to edit. Its two settings are `electron` or
 `karui`:

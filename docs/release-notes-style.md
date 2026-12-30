@@ -17,7 +17,31 @@ not just developers.
 - Avoid "This release introduces...", "Enhanced...", "Refactored...", "Improved architecture...".
 - No filler.
 
+## Downloads
+Every release has more than one file per system, so say which one to take.
+
+The notes start with this table of the normal downloads:
+
+```
+| Platform | File |
+| --- | --- |
+| **Windows** | `hml-<VERSION>-setup.exe` |
+| **macOS** (Apple Silicon) | `hml-<VERSION>-mac-arm64.dmg` |
+| **macOS** (Intel) | `hml-<VERSION>-mac-x64.dmg` |
+| **Linux** | `hml-<VERSION>.AppImage` |
+```
+
+The KarUI beta comes last, under its own heading:
+
+```
+## KarUI beta
+Want to try it? Take `hml-karui-<VERSION>-setup.exe` (Windows) or `hml-karui-<VERSION>.AppImage`
+(Linux). [How to try it, and how to go back](https://github.com/darkharasho/hml#try-the-karui-beta).
+```
+
 ## Structure
+These are for the notes between the downloads and the beta.
+
 - Short markdown section titles (`## Heading`).
 - Each section: 1 heading + 1–3 short sentences or bullets.
 - Most important items first.
@@ -48,7 +72,11 @@ not just developers.
 
 Version v<VERSION> — <Month Day, Year>
 
+<table of downloads>
+
 <notes>
+
+<KarUI beta>
 ```
 
 Written to `RELEASE_NOTES.md` at the project root. HML keeps only the latest

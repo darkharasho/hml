@@ -469,6 +469,9 @@ export type UpdateState =
 
 export type UpdateCheckResult = { ok: true } | { ok: false; error: string }
 
+/** What HML runs on: Electron, or KarUI, the Electron-compatible runtime of its beta. */
+export type Engine = 'karui' | 'electron'
+
 /** HML's own updates, separate from mod updates. */
 export interface UpdateApi {
   /** HML's version (app.getVersion()). */

@@ -4,6 +4,7 @@ import type { NxStatus } from '../../../shared/types'
 import { NX_SSO_CANCELLED, noSecureStorage } from '../../../shared/messages'
 import { api, errorMessage } from '../api'
 import { CLI_AGENT_INSTRUCTIONS } from '../cliAgentText'
+import { showsBrowserSetting, versionLabel } from '../engineView'
 import { NX_API_KEY_PAGE } from '../nxView'
 import { useStore } from '../store'
 import { updatePill, updateStatusText } from '../updateView'
@@ -390,21 +391,23 @@ function NexusSection(): React.JSX.Element {
         </Button>
       </Field>
 
-      <div className="flex items-center justify-between gap-4">
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-fg">Download pages in my browser</p>
-          <p className="mt-0.5 text-xs text-muted">
-            Free accounts download from the mod&apos;s page on Nexus Mods. HML opens it in its own
-            window; turn this on to use your browser, which needs HML to handle Nexus download
-            links.
-          </p>
+      {showsBrowserSetting(window.hmlEngine) && (
+        <div className="flex items-center justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-fg">Download pages in my browser</p>
+            <p className="mt-0.5 text-xs text-muted">
+              Free accounts download from the mod&apos;s page on Nexus Mods. HML opens it in its own
+              window; turn this on to use your browser, which needs HML to handle Nexus download
+              links.
+            </p>
+          </div>
+          <Toggle
+            checked={inBrowser}
+            label="Download pages in my browser"
+            onChange={(v) => void setInBrowser(v)}
+          />
         </div>
-        <Toggle
-          checked={inBrowser}
-          label="Download pages in my browser"
-          onChange={(v) => void setInBrowser(v)}
-        />
-      </div>
+      )}
 
       <div className="flex items-center justify-between gap-4">
         <div className="min-w-0 flex-1">
@@ -535,7 +538,7 @@ function UpdateSection(): React.JSX.Element {
   return (
     <div className="flex items-center justify-between gap-4 border-t border-line pt-5">
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-fg">HML {version ? `v${version}` : ''}</p>
+        <p className="text-sm font-medium text-fg">{versionLabel(version, window.hmlEngine)}</p>
         <p className="mt-0.5 text-xs break-words text-muted" aria-live="polite">
           {status ?? 'Updates download in the background and install when HML restarts.'}
         </p>

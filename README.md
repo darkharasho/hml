@@ -113,6 +113,45 @@ After it's installed, HML updates itself. On Linux, the AppImage is the only for
 > [!TIP]
 > On Linux, make the AppImage executable first: `chmod +x hml-*.AppImage`.
 
+## Try the KarUI beta
+
+HML runs on Electron. The beta is the same HML on KarUI, a new runtime made to take Electron's
+place. It's for Windows and Linux, and you can go back at any time. Your settings, mods and profiles
+stay, both ways.
+
+Get one of these from the [**Releases page**](https://github.com/darkharasho/hml/releases/latest):
+
+| | Windows | Linux |
+| --- | --- | --- |
+| **KarUI beta** | `hml-karui-<version>-setup.exe` | `hml-karui-<version>.AppImage` |
+| **Back to Electron** | `hml-electron-<version>-setup.exe` | `hml-electron-<version>.AppImage` |
+
+**Windows, either way:** close HML, then run the setup file. It installs over the HML you have.
+
+**Linux, to the beta:**
+
+1. Close HML.
+2. Download `hml-karui-<version>.AppImage`.
+3. Make it executable: `chmod +x hml-karui-<version>.AppImage`.
+4. Delete your old HML AppImage.
+5. Start the new one.
+
+**Linux, back to Electron:**
+
+1. Close HML.
+2. Download `hml-electron-<version>.AppImage`.
+3. Make it executable: `chmod +x hml-electron-<version>.AppImage`.
+4. Delete the KarUI AppImage.
+5. Start the new one.
+
+If you use the `hml` command or Nexus download links, HML points them at the new file the first time
+you start it, as long as the old file is gone by then. So delete the old one first. Don't keep two
+copies side by side; that isn't supported.
+
+In the beta, **Settings** says **KarUI beta** after the version. Found a problem? Open an
+[issue](https://github.com/darkharasho/hml/issues) or tell darkharasho directly, and say which system
+you're on and the version Settings shows.
+
 ## Getting started
 
 1. **Pick a game.** Choose it from the grid, or add any game with **Add a game by folder…**.

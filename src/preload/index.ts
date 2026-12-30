@@ -34,6 +34,12 @@ contextBridge.exposeInMainWorld('hml', api)
 // Lets the renderer tell Linux (runners, native builds) from Windows.
 contextBridge.exposeInMainWorld('hmlPlatform', process.platform)
 
+// KarUI sets its version here; Electron doesn't.
+contextBridge.exposeInMainWorld(
+  'hmlEngine',
+  process.versions.karui === undefined ? 'electron' : 'karui'
+)
+
 // Dropped File objects carry no path under contextIsolation; Electron resolves it here.
 contextBridge.exposeInMainWorld('hmlFiles', {
   getPathForFile: (f: File) => webUtils.getPathForFile(f)
