@@ -26,15 +26,20 @@ export function importSummary(result: ImportResult): string {
 }
 
 /** The import result's line about Nexus mods waiting in the new profile. */
-export function pendingNexusNote(n: number): string {
+export function pendingNexusNote(n: number, inBrowser: boolean): string {
   const what =
     n === 1
       ? '1 Nexus mod needs a download from its page'
       : `${n} Nexus mods need downloads from their pages`
-  return `${what}. The profile lists ${n === 1 ? 'it' : 'them'}, and HML's Nexus Mods window installs ${n === 1 ? 'it' : 'each one'} when you click "Mod Manager Download".`
+  const them = n === 1 ? 'it' : 'them'
+  const each = n === 1 ? 'it' : 'each one'
+  if (inBrowser) {
+    return `${what}. The profile lists ${them}. HML installs ${each} when you click "Mod Manager Download" in your browser, if HML handles Nexus download links ("Use HML for Nexus downloads" in Settings).`
+  }
+  return `${what}. The profile lists ${them}, and HML's Nexus Mods window installs ${each} when you click "Mod Manager Download".`
 }
 
-/** The import result's button that opens the new profile's Nexus mods in HML's window. */
+/** The import result's button that opens the new profile's Nexus mods' pages. */
 export function installNexusLabel(n: number): string {
   return n === 1 ? 'Install Nexus mod' : `Install ${n} Nexus mods`
 }

@@ -1,11 +1,12 @@
 import type { NxTarget } from '../../../shared/types'
+import { installNexusTitle, pagesOpenInBrowser } from '../engineView'
 import type { PendingNexusRow } from '../nxView'
 import { useStore } from '../store'
 import { Button, Icon } from './ui'
 
 /**
  * The profile's Nexus mods still to install, drawn as dashed rows inside the installed list. Install
- * opens each file page in HML's Nexus window; the download installs into this profile and its row
+ * opens each file page, in HML's Nexus window or the browser; once the download installs, its row
  * goes, replaced by the mod's real row.
  */
 export function PendingNexusRows({
@@ -16,6 +17,9 @@ export function PendingNexusRows({
   target: NxTarget
 }): React.JSX.Element {
   const openManualDownloads = useStore((s) => s.openManualDownloads)
+  const inBrowser = useStore((s) =>
+    pagesOpenInBrowser(window.hmlEngine, s.settings?.nexusPagesInBrowser ?? false)
+  )
   const dismissPendingNexus = useStore((s) => s.dismissPendingNexus)
   return (
     <>
@@ -43,7 +47,7 @@ export function PendingNexusRows({
           </div>
           <Button
             className="h-7 shrink-0 px-2.5 text-xs"
-            title="Opens its page in HML's Nexus Mods window. The download installs here."
+            title={installNexusTitle(inBrowser)}
             onClick={() => void openManualDownloads([r.url], target)}
           >
             Install

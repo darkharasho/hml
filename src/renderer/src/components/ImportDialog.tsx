@@ -11,6 +11,7 @@ import {
 } from '../shareView'
 import { nexusFilePageUrl } from '../../../shared/nexusPage'
 import { useStore } from '../store'
+import { pagesOpenInBrowser } from '../engineView'
 import { ALREADY_FOLLOWING } from '../syncView'
 import { initials } from '../tsView'
 import { useFallbackSrc } from '../useFallbackSrc'
@@ -82,7 +83,7 @@ export function ImportDialog({ onClose }: { onClose(): void }): React.JSX.Elemen
     onClose()
     void openImported(result.game, result.profile.id)
   }
-  /** Goes to the new profile and opens its Nexus mods' pages in HML's Nexus window. */
+  /** Goes to the new profile and opens its Nexus mods' pages. */
   const installNexus = (): void => {
     if (!result) return
     const target = { game: result.game, profileId: result.profile.id }
@@ -410,6 +411,9 @@ function ImportProgress({ progress }: { progress: Progress | null }): React.JSX.
 
 function ImportResultView({ result }: { result: ImportResult }): React.JSX.Element {
   const toast = useStore((s) => s.toast)
+  const inBrowser = useStore((s) =>
+    pagesOpenInBrowser(window.hmlEngine, s.settings?.nexusPagesInBrowser ?? false)
+  )
   const openPage = (url: string): void =>
     void api.openExternal(url).catch((e) => toast('error', errorMessage(e)))
   // Nexus mods the profile lists to install are summed up; the list shows the rest.
@@ -427,7 +431,7 @@ function ImportResultView({ result }: { result: ImportResult }): React.JSX.Eleme
       {waiting > 0 && (
         <p className="mt-3 flex items-start gap-2 rounded-md border border-dashed border-warn/40 px-3 py-2 text-xs">
           <Icon name="download" className="mt-px size-3.5 shrink-0 text-warn" />
-          <span>{pendingNexusNote(waiting)}</span>
+          <span>{pendingNexusNote(waiting, inBrowser)}</span>
         </p>
       )}
       {others.length > 0 && (

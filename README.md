@@ -119,6 +119,9 @@ HML runs on Electron. The beta is the same HML on KarUI, a new runtime made to t
 place. It's for Windows and Linux, and you can go back at any time. Your settings, mods and profiles
 stay, both ways.
 
+One thing differs in the beta: Nexus download pages open in your browser, so with a free Nexus
+account, click **Use HML for Nexus downloads** in Settings.
+
 Get one of these from the [**Releases page**](https://github.com/darkharasho/hml/releases/latest):
 
 | | Windows | Linux |
@@ -132,7 +135,9 @@ Get one of these from the [**Releases page**](https://github.com/darkharasho/hml
 
 1. Close HML.
 2. Download `hml-karui-<version>.AppImage`.
-3. Make it executable: `chmod +x hml-karui-<version>.AppImage`.
+3. Make it executable. In your file manager, right-click the file, open **Properties** and allow it
+   to run as a program (the wording differs between desktops). Or run this in a terminal, in the
+   file's folder: `chmod +x hml-karui-<version>.AppImage`
 4. Delete your old HML AppImage.
 5. Start the new one.
 
@@ -140,13 +145,15 @@ Get one of these from the [**Releases page**](https://github.com/darkharasho/hml
 
 1. Close HML.
 2. Download `hml-electron-<version>.AppImage`.
-3. Make it executable: `chmod +x hml-electron-<version>.AppImage`.
+3. Make it executable. In your file manager, right-click the file, open **Properties** and allow it
+   to run as a program (the wording differs between desktops). Or run this in a terminal, in the
+   file's folder: `chmod +x hml-electron-<version>.AppImage`
 4. Delete the KarUI AppImage.
 5. Start the new one.
 
-If you use the `hml` command or Nexus download links, HML points them at the new file the first time
-you start it, as long as the old file is gone by then. So delete the old one first. Don't keep two
-copies side by side; that isn't supported.
+If you use the `hml` command or Nexus download links, HML points them at the new file when you start
+it with the old file gone. So delete the old one first. If you started the new one first, close HML,
+delete the old file and start HML again. Don't keep two copies side by side; that isn't supported.
 
 In the beta, **Settings** says **KarUI beta** after the version. Found a problem? Open an
 [issue](https://github.com/darkharasho/hml/issues) or tell darkharasho directly, and say which system

@@ -13,6 +13,7 @@ import type {
 } from '../../../shared/types'
 import { api, errorMessage, pathForFile } from '../api'
 import { sourcesFor } from '../customView'
+import { installAllNexusTitle, pagesOpenInBrowser } from '../engineView'
 import {
   canFollowPrereleases,
   ghSubline,
@@ -105,6 +106,9 @@ export function ModList(): React.JSX.Element | null {
   const profile = useCurrentProfile()
   const busy = useStore((s) => s.busy)
   const openManualDownloads = useStore((s) => s.openManualDownloads)
+  const inBrowser = useStore((s) =>
+    pagesOpenInBrowser(window.hmlEngine, s.settings?.nexusPagesInBrowser ?? false)
+  )
   const installFromFile = useStore((s) => s.installFromFile)
   const installFromPaths = useStore((s) => s.installFromPaths)
   const toast = useStore((s) => s.toast)
@@ -441,7 +445,7 @@ export function ModList(): React.JSX.Element | null {
             </p>
             {pending.length > 1 && (
               <Button
-                title="Opens each page in HML's Nexus Mods window. The downloads install here."
+                title={installAllNexusTitle(inBrowser)}
                 onClick={() =>
                   void openManualDownloads(
                     pending.map((r) => r.url),

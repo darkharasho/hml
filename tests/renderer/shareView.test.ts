@@ -129,11 +129,19 @@ describe('COPY_FAILED', () => {
 
 describe('pending Nexus copy', () => {
   it('says how many Nexus mods wait in the profile', () => {
-    expect(pendingNexusNote(1)).toBe(
+    expect(pendingNexusNote(1, false)).toBe(
       '1 Nexus mod needs a download from its page. The profile lists it, and HML\'s Nexus Mods window installs it when you click "Mod Manager Download".'
     )
-    expect(pendingNexusNote(3)).toBe(
+    expect(pendingNexusNote(3, false)).toBe(
       '3 Nexus mods need downloads from their pages. The profile lists them, and HML\'s Nexus Mods window installs each one when you click "Mod Manager Download".'
+    )
+  })
+  it('sends them to the browser when the pages open there', () => {
+    expect(pendingNexusNote(1, true)).toBe(
+      '1 Nexus mod needs a download from its page. The profile lists it. HML installs it when you click "Mod Manager Download" in your browser, if HML handles Nexus download links ("Use HML for Nexus downloads" in Settings).'
+    )
+    expect(pendingNexusNote(3, true)).toBe(
+      '3 Nexus mods need downloads from their pages. The profile lists them. HML installs each one when you click "Mod Manager Download" in your browser, if HML handles Nexus download links ("Use HML for Nexus downloads" in Settings).'
     )
   })
   it('labels the install button', () => {
