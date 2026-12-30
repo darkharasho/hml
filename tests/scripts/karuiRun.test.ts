@@ -110,6 +110,14 @@ describe('karui-test-build.yml', () => {
     expect(at(/KARUI_DISPOSABLE_WINDOWS/)).toBe(order.at(-1))
   })
 
+  it('runs every case of the chain, with the signed packages', () => {
+    const { run } = jobs.windows.steps[at(/update-chain\/windows\.mjs/)]
+    expect(run).toContain('--signed "$RUNNER_TEMP/signed/karui"')
+    expect(run).not.toContain('--only')
+    // Where karui-release puts both of the packages that it needs, a folder per channel.
+    expect(jobs.windows.steps[at(/release-cli\.mjs/)].run).toContain('--out "$RUNNER_TEMP/signed"')
+  })
+
   it('leaves time for the steps after the chain', () => {
     const limits = jobs.windows.steps.map((step) => step['timeout-minutes'] ?? 0)
     expect(limits.reduce((sum, minutes) => sum + minutes)).toBeLessThanOrEqual(160)
